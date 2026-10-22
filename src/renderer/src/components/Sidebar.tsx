@@ -25,7 +25,7 @@ export function useRefMenu(): (ref: Ref) => MenuItem[] {
       ]
     const isCur = ref.kind === 'head' && ref.name === cur
     const items: MenuItem[] = [
-      { label: t('checkout'), disabled: isCur, onClick: () => a.checkoutBranch(ref) },
+      ...(isCur ? [] : [{ label: t('checkout'), onClick: () => a.checkoutBranch(ref) }]),
       { label: t('gotoCommit'), onClick: () => select({ kind: 'commit', hash: ref.hash }) },
       { separator: true },
       // GitKraken-style: offer both directions, whatever is checked out.

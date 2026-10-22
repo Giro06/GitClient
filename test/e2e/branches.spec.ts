@@ -107,3 +107,15 @@ test('merging into a diverged branch checks it out and merges there', async ({ a
   await expect.poll(() => repo.sh('log', '-1', '--format=%P', 'main').trim().split(' ').length).toBe(2)
   expect(repo.sh('branch', '--show-current').trim()).toBe('main')
 })
+
+test('right-clicking a branch tip in the graph offers the branch actions, including merge into main', async ({ app, repo }) => {
+  const { page } = app
+  repo.sh('switch', '-q', '-c', 'port')
+  repo.write('p.txt', 'p\n')
+  repo.commit('Port work')
+  await expect(app.rows().first()).toContainText('Port work')
+  await app.rows().first().click({ button: 'right' })
+  await expect(page.locator('.menu-item', { hasText: 'Checkout port' })).toHaveCount(0) // already checked out
+  await page.locator('.menu-item', { hasText: 'Merge port into main' }).click()
+  await expect.poll(() => repo.sh('rev-parse', 'main').trim()).toBe(repo.sh('rev-parse', 'port').trim())
+})

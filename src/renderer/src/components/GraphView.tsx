@@ -73,9 +73,16 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
       ])
       return
     }
-    const branchHere = refs.filter((r) => r.kind !== 'tag')
+    // Like GitKraken: on a branch tip, the branch's own actions (merge, rebase, push, ...) come first.
+    const locals = refs.filter((r) => r.kind === 'head')
+    const primary = locals.find((r) => r.isCurrent) ?? locals[0] ?? refs.find((r) => r.kind === 'remote')
+    const others = refs.filter((r) => r.kind !== 'tag' && r !== primary && !r.isCurrent)
+    // A remote twin of a local branch on the same commit adds nothing to check out.
+    const localNames = new Set(locals.map((r) => r.name))
+    const checkoutOthers = others.filter((r) => !(r.kind === 'remote' && localNames.has(r.name.split('/').slice(1).join('/'))))
     ui.menu(e, [
-      ...branchHere.map((r) => ({ label: `${t('checkout')} ${r.name}`, onClick: () => a.checkoutBranch(r) })),
+      ...(primary ? [...refMenu(primary), { separator: true }] : []),
+      ...checkoutOthers.map((r) => ({ label: `${t('checkout')} ${r.name}`, onClick: () => a.checkoutBranch(r) })),
       { label: t('checkoutThis'), onClick: () => run('Checkout', ['switch', '--detach', c.hash]) },
       { label: t('branchHere'), onClick: () => a.createBranch(c.hash) },
       { label: t('createTag'), onClick: () => a.createTag(c.hash) },
