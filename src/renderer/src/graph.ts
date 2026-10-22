@@ -2,20 +2,24 @@
 // Commits arrive in --date-order (children always before parents). We sweep top to bottom keeping
 // `lanes`: lane i holds the hash of the commit that the line in that column is heading towards.
 // Each row records the segments drawn within its own height: top edge (0) -> node (mid) -> bottom edge (1).
+// Optional: a pinned main line that always occupies lane 0, and per-commit colors (see branches.ts).
 
 import type { Commit } from '../../shared/types'
 
+// Index 0 is the main line; the rest are handed out per branch name.
 export const PALETTE = [
   '#18b7d6',
-  '#2f7cf6',
-  '#a24df0',
-  '#e040c8',
   '#f0417e',
-  '#f05a4a',
-  '#f39237',
-  '#f2cc3d',
+  '#a24df0',
   '#8fdc4b',
-  '#33d6a6'
+  '#f39237',
+  '#2f7cf6',
+  '#f2cc3d',
+  '#e040c8',
+  '#33d6a6',
+  '#f05a4a',
+  '#7c8cff',
+  '#c6e04a'
 ]
 
 export type Y = 'top' | 'mid' | 'bottom'
@@ -44,26 +48,50 @@ interface Lane {
 
 export const WIP = '__WIP__'
 
-export function layout(commits: Commit[]): { rows: GraphRow[]; maxWidth: number } {
-  const lanes: (Lane | null)[] = []
+export interface LayoutOptions {
+  /** Commits drawn in lane 0 (the trunk's first-parent chain). Lane 0 is never used for anything else. */
+  pinned?: Set<string>
+  /** Color for a commit's branch; lanes take the color of the commit they lead to. */
+  colorOf?: (hash: string) => number | undefined
+}
+
+export function layout(commits: Commit[], opts: LayoutOptions = {}): { rows: GraphRow[]; maxWidth: number } {
+  const pinned = opts.pinned?.size ? opts.pinned : null
+  const lanes: (Lane | null)[] = pinned ? [null] : []
   const rows: GraphRow[] = []
   let nextColor = 0
   let maxWidth = 1
+  const colorFor = (hash: string): number => opts.colorOf?.(hash) ?? nextColor++ % PALETTE.length
+
+  // Trunk commits in drawing order; lane 0 may only ever head to the next one of these.
+  const trunk = pinned ? commits.filter((c) => pinned.has(c.hash)).map((c) => c.hash) : []
+  let trunkPos = 0
+  const canUseLane0 = (hash: string): boolean => !!pinned && (lanes[0]?.hash === hash || (!lanes[0] && trunk[trunkPos] === hash))
 
   const freeLane = (avoid = -1): number => {
-    for (let i = 0; i < lanes.length; i++) if (lanes[i] === null && i !== avoid) return i
+    for (let i = pinned ? 1 : 0; i < lanes.length; i++) if (lanes[i] === null && i !== avoid) return i
     return lanes.length
   }
+  const findLane = (hash: string): number => lanes.findIndex((l, i) => l?.hash === hash && !(pinned && i === 0))
 
   for (const c of commits) {
     const segs: Seg[] = []
-    let col = lanes.findIndex((l) => l?.hash === c.hash)
+    const isPinned = !!pinned?.has(c.hash)
+    let col: number
     let color: number
-    if (col === -1) {
-      col = freeLane()
-      color = nextColor++ % PALETTE.length
+    if (isPinned) {
+      col = 0
+      trunkPos++
+      color = colorFor(c.hash)
     } else {
-      color = lanes[col]!.color
+      col = findLane(c.hash)
+      if (col === -1) {
+        col = freeLane()
+        color = colorFor(c.hash)
+      } else {
+        // nodes take their own branch color; with no branch info, the lane's
+        color = opts.colorOf ? colorFor(c.hash) : lanes[col]!.color
+      }
     }
 
     // Lines entering from above: converging children and pass-through lanes.
@@ -82,23 +110,31 @@ export function layout(commits: Commit[]): { rows: GraphRow[]; maxWidth: number 
     if (c.parents.length === 0) {
       lanes[col] = null
     } else {
+      // The line towards the first parent keeps this commit's color until it reaches the parent.
       lanes[col] = { hash: c.parents[0], color, dashed }
       segs.push({ x1: col, y1: 'mid', x2: col, y2: 'bottom', color, dashed })
       for (const p of c.parents.slice(1)) {
-        let k = lanes.findIndex((l) => l?.hash === p)
+        let k: number
         let pc: number
-        if (k === -1) {
-          k = freeLane(col)
-          pc = nextColor++ % PALETTE.length
-          lanes[k] = { hash: p, color: pc, dashed: false }
+        if (canUseLane0(p)) {
+          k = 0
+          if (!lanes[0]) lanes[0] = { hash: p, color: colorFor(p), dashed: false }
+          pc = lanes[0].color
         } else {
-          pc = lanes[k]!.color
+          k = findLane(p)
+          if (k === -1) {
+            k = freeLane(col)
+            pc = colorFor(p)
+            lanes[k] = { hash: p, color: pc, dashed: false }
+          } else {
+            pc = lanes[k]!.color
+          }
         }
         segs.push({ x1: col, y1: 'mid', x2: k, y2: 'bottom', color: pc })
       }
     }
 
-    while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop()
+    while (lanes.length > (pinned ? 1 : 0) && lanes[lanes.length - 1] === null) lanes.pop()
     let width = Math.max(col + 1, lanes.length)
     for (const s of segs) width = Math.max(width, s.x1 + 1, s.x2 + 1)
     maxWidth = Math.max(maxWidth, width)

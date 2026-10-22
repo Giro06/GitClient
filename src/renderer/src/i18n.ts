@@ -288,6 +288,8 @@ const en = {
   cloneDone: 'Cloned {name}',
   cloneAlreadyThere: 'Already cloned at {path} — opened it',
 
+  ghostBranchTip: '{name} — merged, branch ref deleted (name taken from the merge commit)',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -570,6 +572,8 @@ const tr: Record<Key, string> = {
   cloneChangeDir: 'Klasörü değiştir…',
   cloneDone: '{name} klonlandı',
   cloneAlreadyThere: 'Zaten {path} içinde klonlu — açıldı',
+
+  ghostBranchTip: "{name} — merge edilmiş, branch silinmiş (isim merge commit'inden)",
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Commit, Ref } from '../../../shared/types'
 import { fullTime, initials, relTime, shortHash } from '../format'
+import { assignBranches, BranchInfo, mergedBranchName, refColor, trunkName } from '../branches'
 import { GraphRow, layout, PALETTE, Seg, WIP } from '../graph'
 import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
@@ -37,9 +38,22 @@ interface RowProps {
   dim: boolean
   refsW: number
   dirtyCount: number
+  ghost?: BranchInfo
+  /** Branch-focus mode: 'out' rows fade so one branch's history stands out. */
+  focus: 'none' | 'in' | 'out'
+  trunk: string | null
+  onFocus(name: string | null): void
 }
 
-const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount }: RowProps) {
+/** Author -> stable hue, so the same person's avatar looks the same everywhere. */
+function authorHue(name: string): number {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return h % 360
+}
+
+
+const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount, ghost, focus, trunk, onFocus }: RowProps) {
   const { select, run } = useRepo()
   const a = useActions()
   const ui = useUi()
@@ -101,7 +115,7 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
 
   return (
     <div
-      className={`g-row${selected ? ' selected' : ''}${isHead ? ' head' : ''}${dim ? ' dim' : ''}${over ? ' drop' : ''}${isWip ? ' wip' : ''}`}
+      className={`g-row${selected ? ' selected' : ''}${isHead ? ' head' : ''}${dim ? ' dim' : ''}${over ? ' drop' : ''}${isWip ? ' wip' : ''}${focus === 'out' ? ' unfocused' : focus === 'in' ? ' focused' : ''}`}
       style={{ height: ROW_H, ['--lane' as string]: color }}
       onClick={() => select(isWip ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })}
       onDoubleClick={() => !isWip && refs.find((r) => r.kind === 'head' && !r.isCurrent) && a.checkoutBranch(refs.find((r) => r.kind === 'head')!)}
@@ -122,11 +136,14 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
       <div className="g-refs" style={{ width: refsW }}>
         {pills.slice(0, 2).map((p) => {
           const r = p.local ?? p.tag ?? p.remote[0]
+          const pc = p.tag ? color : refColor(r.name, trunk)
           return (
             <span
               key={p.label}
               className={`pill${p.local?.isCurrent ? ' current' : ''}${p.tag ? ' tag' : ''}`}
-              style={{ ['--c' as string]: color }}
+              style={{ ['--c' as string]: pc }}
+              onMouseEnter={() => !p.tag && onFocus(r.name)}
+              onMouseLeave={() => onFocus(null)}
               draggable={!p.tag}
               onDragStart={(e) => {
                 e.stopPropagation()
@@ -161,11 +178,22 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
             +{pills.length - 2}
           </span>
         )}
-        {pills.length > 0 && <span className="pill-line" style={{ background: color }} />}
+        {pills.length === 0 && ghost && (
+          <span
+            className="pill ghost"
+            style={{ ['--c' as string]: PALETTE[ghost.color] }}
+            title={t('ghostBranchTip', { name: ghost.name })}
+            onMouseEnter={() => onFocus(ghost.name)}
+            onMouseLeave={() => onFocus(null)}
+          >
+            <span className="pill-label">{ghost.name}</span>
+          </span>
+        )}
+        {(pills.length > 0 || ghost) && <span className="pill-line" style={{ background: pills.length ? color : PALETTE[ghost!.color] }} />}
       </div>
       <svg className="g-svg" width={width} height={ROW_H}>
         {g.segs.map((s, i) => (
-          <path key={i} d={segPath(s)} stroke={PALETTE[s.color]} strokeWidth={2.2} fill="none" strokeDasharray={s.dashed ? '3 3' : undefined} strokeLinecap="round" />
+          <path key={i} d={segPath(s)} stroke={PALETTE[s.color]} strokeWidth={s.x1 === 0 && s.x2 === 0 && trunk ? 2.6 : 2.2} fill="none" strokeDasharray={s.dashed ? '3 3' : undefined} strokeLinecap="round" />
         ))}
         {isWip ? (
           <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 1} fill="var(--bg)" stroke={color} strokeWidth={2} strokeDasharray="3 2.5" />
@@ -174,8 +202,8 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         ) : (
           <g>
             <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R + 1.5} fill={color} />
-            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 0.5} fill="var(--avatar-bg)" />
-            <text x={laneX(g.col)} y={ROW_H / 2 + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={color}>
+            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 0.5} fill={`hsl(${authorHue(c.author)} 38% 24%)`} />
+            <text x={laneX(g.col)} y={ROW_H / 2 + 3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill={`hsl(${authorHue(c.author)} 85% 82%)`}>
               {initials(c.author)}
             </text>
           </g>
@@ -186,6 +214,8 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
           <span className="wip-label">
             // WIP <span className="wip-count">{t('files', { n: dirtyCount })}</span>
           </span>
+        ) : isMerge ? (
+          <MergeSubject subject={c.subject} trunk={trunk} />
         ) : (
           c.subject
         )}
@@ -196,6 +226,20 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
     </div>
   )
 })
+
+/** "Merge branch 'feature/x' into main" -> muted text with the branch name in its own color. */
+function MergeSubject({ subject, trunk }: { subject: string; trunk: string | null }) {
+  const name = mergedBranchName(subject)
+  if (!name) return <span className="merge-msg">{subject}</span>
+  const i = subject.indexOf(name)
+  return (
+    <span className="merge-msg">
+      {subject.slice(0, i)}
+      <b style={{ color: refColor(name, trunk) }}>{name}</b>
+      {subject.slice(i + name.length)}
+    </span>
+  )
+}
 
 export function GraphView() {
   const { snap, selection, select } = useRepo()
@@ -213,8 +257,34 @@ export function GraphView() {
     return [wip, ...snap.commits]
   }, [snap.commits, dirtyCount, st.head])
 
-  const { rows, maxWidth } = useMemo(() => layout(commits), [commits])
-  const graphW = Math.max(64, Math.min(PAD * 2 + maxWidth * LANE_W, 420))
+  const trunk = useMemo(() => trunkName(snap.refs, st.branch), [snap.refs, st.branch])
+  const branchMap = useMemo(() => assignBranches(snap.commits, snap.refs, st.branch, PALETTE.length), [snap.commits, snap.refs, st.branch])
+  const { rows, maxWidth } = useMemo(() => {
+    const pinned = new Set(branchMap.mainChain)
+    // WIP sits on the trunk lane only when the trunk tip itself is checked out.
+    const trunkTip = snap.commits.find((c) => pinned.has(c.hash))?.hash
+    if (commits[0]?.hash === WIP && st.head && st.head === trunkTip && st.branch === trunk) pinned.add(WIP)
+    return layout(commits, {
+      pinned,
+      colorOf: (h) => (h === WIP ? (st.head ? branchMap.byCommit.get(st.head)?.color : 0) : branchMap.byCommit.get(h)?.color)
+    })
+  }, [commits, branchMap, st.head, st.branch, trunk, snap.commits])
+
+  // Hovering a branch pill (here or in the sidebar) fades every commit that is not on that branch.
+  const [focusBranch, setFocusBranch] = useState<string | null>(null)
+  useEffect(() => {
+    const h = (e: Event): void => setFocusBranch((e as CustomEvent<string | null>).detail)
+    window.addEventListener('focus-branch', h)
+    return () => window.removeEventListener('focus-branch', h)
+  }, [])
+  const focusName = focusBranch
+  const onFocus = useCallback((name: string | null) => setFocusBranch(name), [])
+  const focusOf = (hash: string): 'none' | 'in' | 'out' => {
+    if (!focusName) return 'none'
+    const b = hash === WIP ? undefined : branchMap.byCommit.get(hash)
+    const n = b?.name
+    return n && (n === focusName || n === focusName.replace(/^[^/]+\//, '') || focusName === n.replace(/^[^/]+\//, '')) ? 'in' : 'out'
+  }
 
   const refsByHash = useMemo(() => {
     const m = new Map<string, Ref[]>()
@@ -273,6 +343,10 @@ export function GraphView() {
 
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 10)
   const end = Math.min(commits.length, Math.ceil((scrollTop + viewH) / ROW_H) + 10)
+  // The graph column fits the lanes on screen, not the widest point of all history.
+  let visibleLanes = 1
+  for (let i = start; i < end; i++) visibleLanes = Math.max(visibleLanes, rows[i]?.width ?? 1)
+  const graphW = Math.max(64, Math.min(PAD * 2 + Math.min(visibleLanes, maxWidth) * LANE_W, 420))
 
   const startResize = (e: React.MouseEvent): void => {
     const x0 = e.clientX
@@ -339,6 +413,10 @@ export function GraphView() {
                   selected={i === selIndex}
                   isHead={c.hash === st.head}
                   dim={!!matches && !matches.has(i)}
+                  ghost={branchMap.ghosts.get(c.hash)}
+                  focus={focusOf(c.hash)}
+                  trunk={trunk}
+                  onFocus={onFocus}
                   refsW={refsW}
                   dirtyCount={dirtyCount}
                 />

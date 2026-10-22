@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { commitDetail, diff, snapshot } from '../src/main/git'
 import { parseDiff } from '../src/renderer/src/diff'
-import { layout } from '../src/renderer/src/graph'
+import { assignBranches } from '../src/renderer/src/branches'
+import { layout, PALETTE } from '../src/renderer/src/graph'
 
 const repos = (process.env.REAL_REPOS ?? '').split(':').filter(Boolean)
 const report: string[] = []
@@ -32,7 +33,10 @@ describe.skipIf(!repos.length)('real repositories (read-only)', () => {
 
       // graph: lanes leaving a row are exactly the lanes entering the next one
       const t1 = performance.now()
-      const { rows, maxWidth } = layout(s.commits)
+      const bm = assignBranches(s.commits, s.refs, s.status.branch, PALETTE.length)
+      const { rows, maxWidth } = layout(s.commits, { pinned: bm.mainChain, colorOf: (h) => bm.byCommit.get(h)?.color })
+      for (const [i, c] of s.commits.entries()) if (bm.mainChain.has(c.hash)) expect(rows[i].col).toBe(0)
+      for (const [i, c] of s.commits.entries()) if (!bm.mainChain.has(c.hash)) expect(rows[i].col).toBeGreaterThan(0)
       const tLayout = performance.now() - t1
       for (let i = 0; i < rows.length - 1; i++) {
         const bottom = [...new Set(rows[i].segs.filter((x) => x.y2 === 'bottom').map((x) => x.x2))].sort()

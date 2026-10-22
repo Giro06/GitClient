@@ -3,6 +3,7 @@ import type { Ref, Stash } from '../../../shared/types'
 import { useActions, useRepo } from '../repo'
 import { MenuItem, useUi } from '../ui'
 import { Icon } from './Icon'
+import { refColor, trunkName } from '../branches'
 import { t } from '../i18n'
 
 export const DRAG_MIME = 'application/x-gitclient-branch'
@@ -180,8 +181,11 @@ function Tree({ node, depth, collapsed, toggle, prefix }: { node: TreeNode; dept
   )
 }
 
+const focusBranch = (name: string | null): void => void window.dispatchEvent(new CustomEvent('focus-branch', { detail: name }))
+
 function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) {
-  const { select, selection } = useRepo()
+  const { select, selection, snap } = useRepo()
+  const color = r.kind === 'tag' ? undefined : refColor(r.name, trunkName(snap.refs, snap.status.branch))
   const a = useActions()
   const ui = useUi()
   const menu = useRefMenu()
@@ -194,6 +198,8 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
       style={{ paddingLeft: 26 + depth * 12 }}
       title={r.upstream ? `${r.name} ⇄ ${r.upstream}` : r.name}
       onClick={() => select({ kind: 'commit', hash: r.hash })}
+      onMouseEnter={() => r.kind !== 'tag' && focusBranch(r.name)}
+      onMouseLeave={() => focusBranch(null)}
       onDoubleClick={() => r.kind !== 'tag' && !r.isCurrent && a.checkoutBranch(r)}
       onContextMenu={(e) => ui.menu(e, menu(r))}
       draggable={draggable}
@@ -211,7 +217,11 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
         if (src) a.dropBranch(e, src, r.name)
       }}
     >
-      {r.isCurrent ? <span className="cur-dot"><Icon name="check" size={11} /></span> : <Icon name={r.kind === 'tag' ? 'tag' : r.kind === 'remote' ? 'cloud' : 'branch'} size={12} />}
+      {r.isCurrent ? (
+        <span className="cur-dot" style={{ background: color }}><Icon name="check" size={11} /></span>
+      ) : (
+        <span className="ref-ico" style={{ color }}><Icon name={r.kind === 'tag' ? 'tag' : r.kind === 'remote' ? 'cloud' : 'branch'} size={12} /></span>
+      )}
       <span className="sb-label">{label}</span>
       {(r.ahead || r.behind) ? (
         <span className="ab">

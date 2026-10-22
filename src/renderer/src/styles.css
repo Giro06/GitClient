@@ -379,3 +379,16 @@ body.darwin .tabbar { padding-left: 78px; }
 .clone-empty.error { color: var(--red); }
 .clone-foot { align-items: center; }
 .clone-dir { flex: 1; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- graph polish ---------- */
+.pill.ghost { background: transparent; border-style: dashed; color: color-mix(in srgb, var(--c) 80%, #fff); font-style: italic; opacity: 0.75; cursor: default; }
+.pill.ghost:hover { opacity: 1; }
+.pill { transition: box-shadow 0.12s; }
+.pill:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.g-row.unfocused .g-svg, .g-row.unfocused .g-msg, .g-row.unfocused .g-author, .g-row.unfocused .g-refs { opacity: 0.22; transition: opacity 0.12s; }
+.g-row.focused .g-msg { color: #fff; }
+.merge-msg { color: var(--fg3); }
+.merge-msg b { font-weight: 600; }
+.ref-ico { display: inline-flex; }
+.cur-dot { color: #0d0f12; }
+.g-svg, .gh-cell { transition: width 0.15s ease-out; }
