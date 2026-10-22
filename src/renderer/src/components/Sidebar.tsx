@@ -11,7 +11,7 @@ export const DRAG_MIME = 'application/x-gitclient-branch'
 /** Context menu for a branch/tag; shared with the ref pills in the graph. */
 export function useRefMenu(): (ref: Ref) => MenuItem[] {
   const a = useActions()
-  const { run, select } = useRepo()
+  const { run, select, snap } = useRepo()
   return (ref) => {
     const cur = a.current
     if (ref.kind === 'tag')
@@ -28,8 +28,20 @@ export function useRefMenu(): (ref: Ref) => MenuItem[] {
       { label: t('checkout'), disabled: isCur, onClick: () => a.checkoutBranch(ref) },
       { label: t('gotoCommit'), onClick: () => select({ kind: 'commit', hash: ref.hash }) },
       { separator: true },
-      { label: t('mergeInto', { src: ref.name, dst: cur ?? 'HEAD' }), disabled: isCur || !cur, onClick: () => a.merge(ref.name) },
-      { label: t('rebaseOnto', { cur: cur ?? 'HEAD', onto: ref.name }), disabled: isCur || !cur, onClick: () => a.rebase(ref.name) },
+      // GitKraken-style: offer both directions, whatever is checked out.
+      ...(cur && !isCur
+        ? [
+            { label: t('mergeInto', { src: ref.name, dst: cur }), onClick: () => a.mergeInto(ref.name, cur) },
+            ...(ref.kind === 'head' ? [{ label: t('mergeInto', { src: cur, dst: ref.name }), onClick: () => a.mergeInto(cur, ref.name) }] : []),
+            { label: t('rebaseOnto', { cur, onto: ref.name }), onClick: () => a.rebaseOnto(cur, ref.name) }
+          ]
+        : []),
+      ...(isCur && a.trunk && a.trunk !== ref.name && snap.refs.some((x) => x.kind === 'head' && x.name === a.trunk)
+        ? [
+            { label: t('mergeInto', { src: ref.name, dst: a.trunk }), onClick: () => a.mergeInto(ref.name, a.trunk!) },
+            { label: t('rebaseOnto', { cur: ref.name, onto: a.trunk }), onClick: () => a.rebaseOnto(ref.name, a.trunk!) }
+          ]
+        : []),
       { label: t('branchHere'), onClick: () => a.createBranch(ref.name) }
     ]
     if (ref.kind === 'head') {

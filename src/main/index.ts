@@ -6,7 +6,7 @@ import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffSource, GitResult, Profile, Settings } from '../shared/types'
 import { diagnoseRepoAccess, fetchOrgs, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
-import { applyPatch, commitDetail, diff, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
+import { applyPatch, blame, commitDetail, diff, fileHistory, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
 
 // GUI apps on macOS start with a minimal PATH; borrow the login shell's so git/claude/brew tools resolve.
 if (process.platform === 'darwin') {
@@ -275,6 +275,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('commit-detail', (_e, repo: string, hash: string) => commitDetail(repo, hash))
   ipcMain.handle('diff', (_e, repo: string, src: DiffSource) => diff(repo, src))
+  ipcMain.handle('file-history', (_e, repo: string, path: string) => fileHistory(repo, path))
+  ipcMain.handle('blame', (_e, repo: string, path: string, rev?: string) => blame(repo, path, rev))
   ipcMain.handle('git', (_e, repo: string, args: string[], input?: string) => git(repo, args, input))
   ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))
   ipcMain.handle('clone', async (_e, url: string, dir: string, configArgs: string[] = []) => {

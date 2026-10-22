@@ -11,7 +11,7 @@ import { t } from '../i18n'
 const OP_LABEL = { merge: 'Merge', rebase: 'Rebase', 'cherry-pick': 'Cherry-pick', revert: 'Revert' } as const
 
 export function WipPanel() {
-  const { repo, snap, run, diff, openDiff, mergeFile, openMerge } = useRepo()
+  const { repo, snap, run, diff, openDiff, mergeFile, openMerge, openFile } = useRepo()
   const a = useActions()
   const ui = useUi()
   const st = snap.status
@@ -75,6 +75,7 @@ export function WipPanel() {
       { separator: true },
       { label: t('claudeReviewChange'), onClick: () => sendToClaude(`Review my uncommitted changes in ${f.path} (\`git diff -- ${f.path}\`). Point out bugs and risky parts.`) },
       { label: t('copyPath'), onClick: () => navigator.clipboard.writeText(f.path) },
+      ...(f.state !== '?' ? [{ label: t('fileHistory'), onClick: () => openFile(f.path, 'history') }, { label: t('blame'), onClick: () => openFile(f.path, 'blame') }] : []),
       ...(f.state === '?' ? [{ label: t('addIgnore'), onClick: () => addIgnore(f.path) }] : [])
     ])
 

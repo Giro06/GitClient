@@ -138,6 +138,27 @@ export interface CommitDetail {
   files: StatusFile[]
 }
 
+export interface FileHistoryEntry {
+  hash: string
+  parents: string[]
+  author: string
+  date: number
+  subject: string
+  path: string // file path in this commit (follows renames)
+  state: FileState
+}
+
+export interface BlameLine {
+  hash: string
+  author: string
+  date: number
+  summary: string
+  line: number // 1-based line number in the blamed revision
+  origLine: number
+  origPath: string
+  text: string
+}
+
 export type DiffSource =
   | { kind: 'unstaged'; path: string; untracked?: boolean }
   | { kind: 'staged'; path: string }
@@ -157,6 +178,8 @@ export interface Api {
   snapshot(repo: string): Promise<RepoSnapshot>
   commitDetail(repo: string, hash: string): Promise<CommitDetail>
   diff(repo: string, src: DiffSource): Promise<string>
+  fileHistory(repo: string, path: string): Promise<FileHistoryEntry[]>
+  blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>
   applyPatch(repo: string, patch: string, opts: { cached: boolean; reverse: boolean }): Promise<GitResult>

@@ -2,10 +2,17 @@
 import { createContext, useContext } from 'react'
 import type { DiffSource, GitResult, Ref, RepoSnapshot } from '../../shared/types'
 import { api } from './api'
+import { trunkName } from './branches'
 import { sendToClaude } from './bridge'
 import { shortHash } from './format'
 import { useUi } from './ui'
 import { t } from './i18n'
+
+export interface FileViewState {
+  path: string
+  tab: 'history' | 'blame'
+  rev?: string // blame at this commit; default = working tree
+}
 
 export type Selection = { kind: 'wip' } | { kind: 'commit'; hash: string } | null
 
@@ -19,6 +26,8 @@ export interface RepoCtx {
   openDiff(d: DiffSource | null): void
   mergeFile: string | null
   openMerge(path: string | null): void
+  fileView: FileViewState | null
+  openFile(path: string | null, tab?: 'history' | 'blame', rev?: string): void
   refresh(): Promise<void>
   busy: string | null
   run(label: string, args: string[], opts?: { input?: string; quiet?: boolean }): Promise<GitResult>
@@ -36,6 +45,7 @@ export function useActions() {
   const ui = useUi()
   const { snap, run } = r
   const current = snap.status.branch
+  const trunk = trunkName(snap.refs, current)
   const remotes = (): string[] => snap.remotes
 
   const checkoutBranch = async (ref: Ref): Promise<void> => {
@@ -98,30 +108,44 @@ export function useActions() {
   }
 
   /** Drag & drop: source branch dropped onto target branch. */
+  /**
+   * Merge `source` into `target`, GitKraken-style, from wherever you are:
+   * target checked out -> plain merge; target behind source -> fast-forward without checking it out;
+   * otherwise check target out and merge there.
+   */
+  const mergeInto = async (source: string, target: string): Promise<void> => {
+    const label = t('mergeInto', { src: source, dst: target })
+    if (target === current) {
+      await run(label, ['merge', '--no-edit', source])
+      return
+    }
+    const isLocal = snap.refs.some((x) => x.kind === 'head' && x.name === target)
+    const ff = isLocal && (await api.git(r.repo, ['merge-base', '--is-ancestor', `refs/heads/${target}`, source])).ok
+    if (ff) {
+      const res = await run(label, ['fetch', '.', `${source}:refs/heads/${target}`], { quiet: true })
+      if (res.ok) ui.toast(t('fastForwarded', { dst: target, src: source }), 'success')
+      else r.reportError(label, (res.err || res.out).trim())
+      return
+    }
+    const sw = await run(`Checkout ${target}`, ['switch', target])
+    if (sw.ok) await run(label, ['merge', '--no-edit', source])
+  }
+
+  /** Rebase `source` onto `target`, checking `source` out first if needed. */
+  const rebaseOnto = async (source: string, target: string): Promise<void> => {
+    if (source !== current) {
+      const sw = await run(`Checkout ${source}`, ['switch', source])
+      if (!sw.ok) return
+    }
+    await run(t('rebaseOnto', { cur: source, onto: target }), ['rebase', target])
+  }
+
   const dropBranch = (e: { clientX: number; clientY: number }, source: string, target: string): void => {
     if (source === target) return
-    const items = []
-    if (target === current) {
-      items.push({ label: t('dropMerge', { src: source, dst: target }), onClick: () => merge(source) })
-    } else {
-      items.push({
-        label: t('dropCheckoutMerge', { src: source, dst: target }),
-        onClick: async () => {
-          const res = await run(`Checkout ${target}`, ['switch', target])
-          if (res.ok) await run(`Merge ${source}`, ['merge', '--no-edit', source])
-        }
-      })
-    }
-    if (source === current) items.push({ label: t('dropRebase', { src: source, dst: target }), onClick: () => rebase(target) })
-    else
-      items.push({
-        label: t('dropCheckoutRebase', { src: source, dst: target }),
-        onClick: async () => {
-          const res = await run(`Checkout ${source}`, ['switch', source])
-          if (res.ok) await run(`Rebase onto ${target}`, ['rebase', target])
-        }
-      })
-    ui.menu(e, items)
+    ui.menu(e, [
+      { label: t('mergeInto', { src: source, dst: target }), onClick: () => mergeInto(source, target) },
+      { label: t('rebaseOnto', { cur: source, onto: target }), onClick: () => rebaseOnto(source, target) }
+    ])
   }
 
   const fetch = (): Promise<GitResult> => run('Fetch', ['fetch', '--all', '--prune', '--tags'])
@@ -233,13 +257,16 @@ export function useActions() {
 
   return {
     current,
+    trunk,
     remotes,
     checkoutBranch,
     createBranch,
     deleteBranch,
     renameBranch,
     merge,
+    mergeInto,
     rebase,
+    rebaseOnto,
     dropBranch,
     fetch,
     pull,

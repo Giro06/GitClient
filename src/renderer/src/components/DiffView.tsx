@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { DiffSource } from '../../../shared/types'
 import { api } from '../api'
 import { sendToClaude } from '../bridge'
 import { buildPatch, parseDiff } from '../diff'
@@ -8,8 +9,10 @@ import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { t } from '../i18n'
 
-export function DiffView() {
-  const { repo, diff: src, openDiff, refresh, snap, discard } = useRepo()
+export function DiffView({ source, embedded }: { source?: DiffSource; embedded?: boolean } = {}) {
+  const ctx = useRepo()
+  const { repo, openDiff, refresh, snap, discard, openFile } = ctx
+  const src = source ?? ctx.diff
   const ui = useUi()
   const [text, setText] = useState<string | null>(null)
   // Selected lines per hunk, for partial staging.
@@ -99,17 +102,25 @@ export function DiffView() {
           >
             <Icon name="claude" size={12} /> Claude
           </button>
+          {!embedded && !(src.kind === 'unstaged' && src.untracked) && (
+            <>
+              <button className="small-btn" onClick={() => openFile(src.path, 'history')}>{t('history')}</button>
+              <button className="small-btn" onClick={() => openFile(src.path, 'blame', src.kind === 'commit' ? src.hash : undefined)}>{t('blame')}</button>
+            </>
+          )}
           {src.kind !== 'commit' && (
             <button className="small-btn primary" onClick={fileAction}>
               {src.kind === 'unstaged' ? t('stageFile') : t('unstageFile')}
             </button>
           )}
-          <button className="icon-btn" title={t('closeEsc')} onClick={() => openDiff(null)}>
-            <Icon name="close" size={14} />
-          </button>
+          {!embedded && (
+            <button className="icon-btn" title={t('closeEsc')} onClick={() => openDiff(null)}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
         </div>
       </div>
-      <div className="diff-body" tabIndex={0} onKeyDown={(e) => e.key === 'Escape' && openDiff(null)}>
+      <div className="diff-body" tabIndex={0} onKeyDown={(e) => !embedded && e.key === 'Escape' && openDiff(null)}>
         {fd === null && <div className="muted pad">{t('loading')}</div>}
         {fd?.binary && <div className="muted pad">{t('binary')}</div>}
         {fd && !fd.binary && fd.hunks.length === 0 && <div className="muted pad">{t('noChanges')}</div>}

@@ -4,6 +4,7 @@ import { api } from './api'
 import { onClaudeSend } from './bridge'
 import { CommitPanel } from './components/CommitPanel'
 import { DiffView } from './components/DiffView'
+import { FileView } from './components/FileView'
 import { GraphView } from './components/GraphView'
 import { MergeTool } from './components/MergeTool'
 import { Sidebar } from './components/Sidebar'
@@ -16,7 +17,7 @@ import { applyProfile } from './components/Profiles'
 import { explainGitError } from './gitErrors'
 import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
 import { t } from './i18n'
-import { RepoContext, Selection } from './repo'
+import { FileViewState, RepoContext, Selection } from './repo'
 import { ToastAction, UiProvider, useUi } from './ui'
 
 export interface Tab {
@@ -149,6 +150,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const [selection, setSelection] = useState<Selection>(null)
   const [diff, setDiff] = useState<DiffSource | null>(null)
   const [mergeFile, setMergeFile] = useState<string | null>(null)
+  const [fileView, setFileView] = useState<FileViewState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [termOpen, setTermOpen] = useState(false)
   const [termHeight, setTermHeight] = useState(300)
@@ -327,22 +329,38 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
 
   const openDiff = (d: DiffSource | null): void => {
     setMergeFile(null)
+    setFileView(null)
     setDiff(d)
   }
+
   const openMerge = (p: string | null): void => {
     setDiff(null)
+    setFileView(null)
     setMergeFile(p)
+  }
+  const openFile = (path: string | null, tab: 'history' | 'blame' = 'history', rev?: string): void => {
+    setDiff(null)
+    setMergeFile(null)
+    setFileView(path ? { path, tab, rev } : null)
   }
 
   return (
-    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, refresh, busy, run, reportError, discard, undo: { undo, redo, canUndo: undoStack.at(-1)?.label ?? null, canRedo: redoStack.at(-1)?.label ?? null } }}>
+    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, fileView, openFile, refresh, busy, run, reportError, discard, undo: { undo, redo, canUndo: undoStack.at(-1)?.label ?? null, canRedo: redoStack.at(-1)?.label ?? null } }}>
       <div className="app">
         <Toolbar onClose={onClose} onSwitch={onOpenRepo} termOpen={termOpen} toggleTerm={() => setTermOpen((o) => !o)} />
         <div className="main">
           <Sidebar />
           <div className="center">
             <div className="center-top">
-              {mergeFile ? <MergeTool key={mergeFile} path={mergeFile} /> : diff ? <DiffView key={JSON.stringify(diff)} /> : <GraphView />}
+              {mergeFile ? (
+                <MergeTool key={mergeFile} path={mergeFile} />
+              ) : fileView ? (
+                <FileView key={fileView.path} />
+              ) : diff ? (
+                <DiffView key={JSON.stringify(diff)} />
+              ) : (
+                <GraphView />
+              )}
             </div>
             <TerminalPanel open={termOpen} height={termHeight} setHeight={setTermHeight} onClose={() => setTermOpen(false)} />
           </div>

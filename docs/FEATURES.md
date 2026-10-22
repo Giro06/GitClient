@@ -27,7 +27,7 @@ Source: GitKraken Desktop help-center topic list and feature pages (October 2026
 |---|---|---|---|---|
 | 1 | ✅ Undo / redo git actions | ✅ | done | reflog-based: commit, amend, reset, checkout, branch delete, discard |
 | 2 | Interactive rebase (reorder, squash, fixup, reword, drop) | ✅ | P1 | also "squash selected commits", "reword older commit" |
-| 3 | File history + blame | ✅ | P1 | from file rows and diff header; Claude "why is this line here" |
+| 3 | ✅ File history + blame | ✅ | done | from file rows and diff header; Claude "why is this line here" |
 | 4 | Command palette + keyboard shortcuts | ✅ | P1 | ⌘P actions, ⌘⇧P repos/branches |
 | 5 | Diff: side-by-side, syntax highlight, word-level changes, ignore whitespace | ✅ | P1 | biggest readability gap after the graph |
 | 6 | Pull requests (GitHub): list, create, checkout, open | ✅ | P1 | uses the signed-in account's token |

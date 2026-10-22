@@ -6,6 +6,8 @@ import type {
   CommitDetail,
   DiffSource,
   FileState,
+  BlameLine,
+  FileHistoryEntry,
   GitResult,
   Identity,
   Ref,
@@ -275,6 +277,64 @@ export function applyPatch(repo: string, patch: string, opts: { cached: boolean;
 
 export async function stagedDiff(repo: string): Promise<string> {
   return gitOut(repo, ['diff', '--cached', '--no-ext-diff', '--stat', '--patch'])
+}
+
+/** Commits that touched `path`, newest first, following renames. */
+export async function fileHistory(repo: string, path: string, limit = 500): Promise<FileHistoryEntry[]> {
+  const raw = await gitOut(repo, ['log', '--follow', `-n${limit}`, '-z', '--name-status', `--format=%x1e%H${US}%P${US}%an${US}%at${US}%s`, '--', path])
+  const out: FileHistoryEntry[] = []
+  for (const rec of raw.split(RS)) {
+    if (!rec.trim()) continue
+    const nl = rec.indexOf('\n')
+    const header = nl === -1 ? rec : rec.slice(0, nl)
+    const [hash, parents, author, date, subject] = header.replace(/\0+$/, '').split(US)
+    const files = parseNameStatus(nl === -1 ? '' : rec.slice(nl + 1).replace(/^\n/, ''))
+    const f = files[0]
+    out.push({
+      hash,
+      parents: parents ? parents.split(' ') : [],
+      author,
+      date: Number(date),
+      subject,
+      path: f?.path ?? path,
+      state: f?.state ?? 'M'
+    })
+  }
+  return out
+}
+
+/** Parse `git blame --porcelain`. Commit details appear only on a commit's first chunk. */
+export function parseBlame(raw: string): BlameLine[] {
+  const lines = raw.split('\n')
+  const meta = new Map<string, { author: string; date: number; summary: string; filename: string }>()
+  const out: BlameLine[] = []
+  let i = 0
+  while (i < lines.length) {
+    const m = /^([0-9a-f]{40}) (\d+) (\d+)/.exec(lines[i])
+    if (!m) {
+      i++
+      continue
+    }
+    const [, hash, orig, final] = m
+    const info = meta.get(hash) ?? { author: '', date: 0, summary: '', filename: '' }
+    i++
+    while (i < lines.length && !lines[i].startsWith('\t')) {
+      const l = lines[i]
+      if (l.startsWith('author ')) info.author = l.slice(7)
+      else if (l.startsWith('author-time ')) info.date = Number(l.slice(12))
+      else if (l.startsWith('summary ')) info.summary = l.slice(8)
+      else if (l.startsWith('filename ')) info.filename = l.slice(9)
+      i++
+    }
+    meta.set(hash, info)
+    out.push({ hash, author: info.author, date: info.date, summary: info.summary, line: Number(final), origLine: Number(orig), origPath: info.filename, text: (lines[i] ?? '').slice(1) })
+    i++
+  }
+  return out
+}
+
+export async function blame(repo: string, path: string, rev?: string): Promise<BlameLine[]> {
+  return parseBlame(await gitOut(repo, ['blame', '--porcelain', '-M', '-C', ...(rev ? [rev] : []), '--', path]))
 }
 
 export type { StatusFile }

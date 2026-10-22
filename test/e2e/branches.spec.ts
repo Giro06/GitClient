@@ -76,3 +76,34 @@ test('stash and pop from the toolbar', async ({ app, repo }) => {
   await expect(page.locator('.g-row.wip')).toBeVisible()
   expect(repo.sh('stash', 'list').trim()).toBe('')
 })
+
+test('merge the checked-out branch into main fast-forwards main without a checkout (and undo)', async ({ app, repo }) => {
+  const { page } = app
+  repo.sh('switch', '-q', '-c', 'port')
+  repo.write('p.txt', 'p\n')
+  repo.commit('Port work')
+  await expect(page.locator('.sb-item.current')).toContainText('port')
+  await page.locator('.sb-item.current').click({ button: 'right' })
+  await page.locator('.menu-item', { hasText: 'Merge port into main' }).click()
+  await expect(page.locator('.toast.success')).toContainText('main fast-forwarded to port')
+  expect(repo.sh('rev-parse', 'main').trim()).toBe(repo.sh('rev-parse', 'port').trim())
+  expect(repo.sh('branch', '--show-current').trim()).toBe('port') // still where we were
+  await page.locator('.tb-btn', { hasText: 'Undo' }).click()
+  await expect.poll(() => repo.sh('log', '-1', '--format=%s', 'main').trim()).toBe('Initial commit')
+})
+
+test('merging into a diverged branch checks it out and merges there', async ({ app, repo }) => {
+  const { page } = app
+  repo.sh('switch', '-q', '-c', 'port')
+  repo.write('p.txt', 'p\n')
+  repo.commit('Port work')
+  repo.sh('switch', '-q', 'main')
+  repo.write('m.txt', 'm\n')
+  repo.commit('Main work')
+  repo.sh('switch', '-q', 'port')
+  await expect(page.locator('.sb-item.current')).toContainText('port')
+  await page.locator('.sb-item', { hasText: 'main' }).click({ button: 'right' })
+  await page.locator('.menu-item', { hasText: 'Merge port into main' }).click()
+  await expect.poll(() => repo.sh('log', '-1', '--format=%P', 'main').trim().split(' ').length).toBe(2)
+  expect(repo.sh('branch', '--show-current').trim()).toBe('main')
+})

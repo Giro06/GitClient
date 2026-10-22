@@ -71,3 +71,15 @@ test('switching language re-renders in Turkish', async ({ app }) => {
   await expect(page.getByPlaceholder('Ara: mesaj, yazar, sha')).toBeVisible()
   await page.locator('.lang-switch button', { hasText: 'EN' }).click()
 })
+
+test('file history lists commits with diffs and blame attributes lines', async ({ app }) => {
+  const { page } = app
+  await page.locator('.g-row', { hasText: 'Inventory grid' }).click()
+  await page.locator('.file-row', { hasText: 'b.txt' }).click({ button: 'right' })
+  await page.locator('.menu-item', { hasText: 'File history' }).click()
+  await expect(page.locator('.fh-item')).toHaveCount(1)
+  await expect(page.locator('.fh-diff .dl.add .code')).toHaveText('inv')
+  await page.locator('.seg-tabs button', { hasText: 'Blame' }).click()
+  await expect(page.locator('.bl-summary').first()).toHaveText('Inventory grid')
+  await expect(page.locator('.blame-table .code').first()).toHaveText('inv')
+})

@@ -47,6 +47,7 @@ export function sameState(a: RefState, b: RefState): boolean {
 export function undoKindFor(args: string[]): UndoKind | null {
   const cmd = args[0]
   if (cmd === 'commit') return 'commit'
+  if (cmd === 'fetch' && args[1] === '.') return 'refs' // local fast-forward of a branch
   if (['merge', 'rebase', 'reset', 'cherry-pick', 'revert', 'pull', 'switch', 'checkout', 'branch', 'tag'].includes(cmd)) {
     if (args.includes('--abort') || args.includes('--continue')) return cmd === 'merge' || cmd === 'rebase' ? null : 'refs'
     return 'refs'
