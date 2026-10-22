@@ -81,12 +81,12 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           <span>{t('redo')}</span>
         </button>
         <div className="tb-sep" />
-        <button className="tb-btn" onClick={() => a.fetch()} title="git fetch --all --prune">
+        <button className="tb-btn" onClick={() => a.fetch()} title={t('tipFetch')}>
           <Icon name="fetch" />
           <span>Fetch</span>
         </button>
         <div className="tb-split">
-          <button className="tb-btn" onClick={() => a.pull()} title="git pull">
+          <button className="tb-btn" onClick={() => a.pull()} title={t('tipPull')}>
             <Icon name="pull" />
             <span>Pull{st.behind ? <b className="badge">{st.behind}</b> : null}</span>
           </button>
@@ -104,7 +104,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           </button>
         </div>
         <div className="tb-split">
-          <button className="tb-btn" onClick={() => a.push()} title="git push">
+          <button className="tb-btn" onClick={() => a.push()} title={t('tipPush')}>
             <Icon name="push" />
             <span>Push{st.ahead ? <b className="badge">{st.ahead}</b> : null}</span>
           </button>
@@ -122,20 +122,20 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           </button>
         </div>
         <div className="tb-sep" />
-        <button className="tb-btn" onClick={() => a.createBranch()}>
+        <button className="tb-btn" onClick={() => a.createBranch()} title={t('tipBranch')}>
           <Icon name="branch" />
           <span>Branch</span>
         </button>
-        <button className="tb-btn" onClick={() => a.stash()}>
+        <button className="tb-btn" onClick={() => a.stash()} title={t('tipStash')}>
           <Icon name="stash" />
           <span>Stash</span>
         </button>
-        <button className="tb-btn" onClick={() => run('Stash pop', ['stash', 'pop'])} disabled={!snap.stashes.length}>
+        <button className="tb-btn" onClick={() => run('Stash pop', ['stash', 'pop'])} disabled={!snap.stashes.length} title={t('tipPop')}>
           <Icon name="pop" />
           <span>Pop</span>
         </button>
         <div className="tb-sep" />
-        <button className={`tb-btn${termOpen ? ' active' : ''}`} onClick={toggleTerm} title="Terminal / Claude Code">
+        <button className={`tb-btn${termOpen ? ' active' : ''}`} onClick={toggleTerm} title={t('tipTerminal')}>
           <Icon name="terminal" />
           <span>Terminal</span>
         </button>

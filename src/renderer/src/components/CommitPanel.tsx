@@ -14,6 +14,12 @@ export function FileRow({ f, active, onClick, actions, onContextMenu }: { f: Sta
       <span className={`fstate s-${f.state === '?' ? 'N' : f.state}`}>{f.state === '?' ? 'N' : f.state}</span>
       <span className="fname">{f.path.slice(slash + 1)}</span>
       <span className="fdir">{slash > 0 ? f.path.slice(0, slash) : ''}</span>
+      {f.added !== undefined && (
+        <span className="fstat">
+          {f.added > 0 && <span className="plus">+{f.added}</span>}
+          {f.removed! > 0 && <span className="minus">−{f.removed}</span>}
+        </span>
+      )}
       {actions && <span className="file-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}
     </div>
   )
@@ -68,6 +74,10 @@ export function CommitPanel({ hash }: { hash: string }) {
       </div>
       <div className="panel-section-title">
         {t('filesChanged', { n: d.files.length })}
+        <span className="fstat total">
+          <span className="plus">+{d.files.reduce((n, f) => n + (f.added ?? 0), 0)}</span>
+          <span className="minus">−{d.files.reduce((n, f) => n + (f.removed ?? 0), 0)}</span>
+        </span>
         {d.parents.length > 1 && <span className="muted small">{t('vsFirstParent')}</span>}
       </div>
       <div className="file-list">

@@ -114,12 +114,13 @@ const en = {
   resetMixed: 'Mixed — keep changes unstaged',
   resetHard: 'Hard — discard everything',
   files: '{n} files',
+  files_one: '1 file',
   colRefs: 'BRANCH / TAG',
   colGraph: 'GRAPH',
   colMessage: 'MESSAGE',
   colAuthor: 'AUTHOR',
   colDate: 'DATE',
-  searchPh: 'Search: message, author, sha',
+  searchPh: 'Search commits (⌘F)',
   noCommits: 'No commits yet.',
   noCommitsHint: 'Add files and make the first commit from the right panel.',
 
@@ -132,11 +133,13 @@ const en = {
   explain: 'Explain',
   review: 'Review',
   filesChanged: '{n} files changed',
+  filesChanged_one: '1 file changed',
   vsFirstParent: ' (vs. first parent)',
 
   // wip panel
   inProgress: 'in progress',
   conflicts: '{n} conflicts',
+  conflicts_one: '1 conflict',
   conflict: 'Conflicts ({n})',
   resolveWithClaude: 'Resolve with Claude',
   markResolved: 'Mark resolved (add)',
@@ -162,6 +165,7 @@ const en = {
   writing: 'Writing…',
   writeMessageTip: "Generate a message from the staged diff with claude -p",
   commitN: 'Commit {n} files',
+  commitN_one: 'Commit 1 file',
   stageToCommit: 'Stage files to commit',
   emptyMessage: 'Commit message is empty.',
   nothingStaged: 'Nothing staged.',
@@ -181,8 +185,10 @@ const en = {
   discardLines: 'Discard lines',
   discardHunk: 'Discard hunk',
   stageLines: 'Stage {n} lines',
+  stageLines_one: 'Stage 1 line',
   stageHunk: 'Stage hunk',
   unstageLines: 'Unstage {n} lines',
+  unstageLines_one: 'Unstage 1 line',
   unstageHunk: 'Unstage hunk',
   diffTip: 'Tip: click a line to select, Shift = range, ⌘/Ctrl = toggle. Then stage from the hunk header.',
 
@@ -379,6 +385,7 @@ const en = {
   columnSettings: 'Column settings',
   soloing: 'Soloing {names}',
   hiddenN: '{n} hidden branches',
+  hiddenN_one: '1 hidden branch',
   showAll: 'Show all',
 
   multiHint: 'Combined changes of the selected commits. ⌘-click toggles, Shift-click selects a range.',
@@ -419,6 +426,15 @@ const en = {
   wordWrap: 'Word wrap',
   prevChange: 'Previous change',
   nextChange: 'Next change',
+
+  tipFetch: 'Fetch all remotes (⌘L)',
+  tipPull: 'Pull the current branch',
+  tipPush: 'Push the current branch',
+  tipBranch: 'Create a branch (⌘B)',
+  tipStash: 'Stash uncommitted changes',
+  tipPop: 'Pop the latest stash',
+  tipTerminal: 'Terminal and Claude Code panel',
+  dblCheckout: 'Double-click to check out',
 
   // time
   justNow: 'just now',
@@ -537,12 +553,13 @@ const tr: Record<Key, string> = {
   resetMixed: 'Mixed — değişiklikler unstaged kalır',
   resetHard: 'Hard — her şeyi at',
   files: '{n} dosya',
+  files_one: '1 dosya',
   colRefs: 'BRANCH / TAG',
   colGraph: 'GRAPH',
   colMessage: 'MESAJ',
   colAuthor: 'YAZAR',
   colDate: 'TARİH',
-  searchPh: 'Ara: mesaj, yazar, sha',
+  searchPh: "Commit'lerde ara (⌘F)",
   noCommits: 'Henüz commit yok.',
   noCommitsHint: "Dosya ekleyip sağ panelden ilk commit'i at.",
 
@@ -554,10 +571,12 @@ const tr: Record<Key, string> = {
   explain: 'Açıkla',
   review: 'Review',
   filesChanged: '{n} dosya değişti',
+  filesChanged_one: '1 dosya değişti',
   vsFirstParent: " (1. parent'a göre)",
 
   inProgress: 'devam ediyor',
   conflicts: '{n} conflict',
+  conflicts_one: '1 conflict',
   conflict: 'Conflict ({n})',
   resolveWithClaude: 'Claude ile çöz',
   markResolved: 'Çözüldü olarak işaretle (add)',
@@ -583,6 +602,7 @@ const tr: Record<Key, string> = {
   writing: 'Yazıyor…',
   writeMessageTip: "claude -p ile staged diff'ten mesaj üret",
   commitN: '{n} dosyayı commit et',
+  commitN_one: '1 dosyayı commit et',
   stageToCommit: 'Commit için dosya stage et',
   emptyMessage: 'Commit mesajı boş.',
   nothingStaged: 'Stage edilmiş dosya yok.',
@@ -601,8 +621,10 @@ const tr: Record<Key, string> = {
   discardLines: 'Satırları at',
   discardHunk: 'Hunk at',
   stageLines: '{n} satırı stage et',
+  stageLines_one: '1 satırı stage et',
   stageHunk: 'Hunk stage et',
   unstageLines: '{n} satırı unstage et',
+  unstageLines_one: '1 satırı unstage et',
   unstageHunk: 'Hunk unstage et',
   diffTip: 'İpucu: satıra tıkla = seç, Shift = aralık, ⌘/Ctrl = ekle/çıkar. Sonra hunk başlığından stage et.',
 
@@ -791,6 +813,7 @@ const tr: Record<Key, string> = {
   columnSettings: 'Kolon ayarları',
   soloing: 'Solo: {names}',
   hiddenN: '{n} gizli branch',
+  hiddenN_one: '1 gizli branch',
   showAll: 'Hepsini göster',
 
   multiHint: "Seçili commit'lerin birleşik değişiklikleri. ⌘-tık ekler/çıkarır, Shift-tık aralık seçer.",
@@ -832,6 +855,15 @@ const tr: Record<Key, string> = {
   prevChange: 'Önceki değişiklik',
   nextChange: 'Sonraki değişiklik',
 
+  tipFetch: "Tüm remote'ları fetch et (⌘L)",
+  tipPull: "Mevcut branch'i pull et",
+  tipPush: "Mevcut branch'i push et",
+  tipBranch: 'Branch oluştur (⌘B)',
+  tipStash: 'Commit edilmemiş değişiklikleri stash et',
+  tipPop: "Son stash'i pop et",
+  tipTerminal: 'Terminal ve Claude Code paneli',
+  dblCheckout: 'Checkout için çift tıkla',
+
   justNow: 'az önce',
   minAgo: '{n} dk önce',
   hourAgo: '{n} sa önce',
@@ -858,7 +890,10 @@ export function setLang(l: Lang): void {
 }
 
 export function t(key: Key, params?: Record<string, string | number>): string {
-  let s = DICTS[lang][key] ?? en[key]
+  // "{n} files" vs "1 file": a key ending in "_one" is used when n === 1 and it exists.
+  const one = `${key}_one` as Key
+  const k = params?.n === 1 && one in en ? one : key
+  let s = DICTS[lang][k] ?? en[k]
   if (params) for (const [k, v] of Object.entries(params)) s = s.split(`{${k}}`).join(String(v))
   return s
 }

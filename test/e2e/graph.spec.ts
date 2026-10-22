@@ -47,11 +47,11 @@ test('selecting a commit shows details and its diff', async ({ app }) => {
 
 test('search dims non-matching rows and keyboard moves selection', async ({ app }) => {
   const { page } = app
-  await page.getByPlaceholder('Search: message, author, sha').fill('camera')
+  await page.getByPlaceholder('Search commits (⌘F)').fill('camera')
   await expect(page.locator('.g-row.dim')).toHaveCount(3)
-  await page.getByPlaceholder('Search: message, author, sha').press('Enter')
+  await page.getByPlaceholder('Search commits (⌘F)').press('Enter')
   await expect(page.locator('.g-row.selected')).toContainText('Fix camera')
-  await page.getByPlaceholder('Search: message, author, sha').fill('')
+  await page.getByPlaceholder('Search commits (⌘F)').fill('')
   await page.locator('.graph').focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.locator('.g-row.selected')).toContainText('Inventory grid')
@@ -68,7 +68,7 @@ test('switching language re-renders in Turkish', async ({ app }) => {
   const { page } = app
   await page.locator('.lang-switch button', { hasText: 'TR' }).click()
   await page.locator('.app').first().waitFor()
-  await expect(page.getByPlaceholder('Ara: mesaj, yazar, sha')).toBeVisible()
+  await expect(page.getByPlaceholder("Commit'lerde ara (⌘F)")).toBeVisible()
   await page.locator('.lang-switch button', { hasText: 'EN' }).click()
 })
 
@@ -82,4 +82,15 @@ test('file history lists commits with diffs and blame attributes lines', async (
   await page.locator('.seg-tabs button', { hasText: 'Blame' }).click()
   await expect(page.locator('.bl-summary').first()).toHaveText('Inventory grid')
   await expect(page.locator('.blame-table .code').first()).toHaveText('inv')
+})
+
+test('Esc closes the diff view even when focus is elsewhere', async ({ app }) => {
+  const { page } = app
+  await page.locator('.g-row', { hasText: 'Inventory grid' }).click()
+  await page.locator('.file-row', { hasText: 'b.txt' }).click()
+  await expect(page.locator('.diff')).toBeVisible()
+  await page.locator('.cp-subject').click() // focus outside the diff
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.diff')).toHaveCount(0)
+  await expect(page.locator('.graph')).toBeVisible()
 })

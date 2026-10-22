@@ -35,6 +35,9 @@ export interface StatusFile {
   path: string
   origPath?: string
   state: FileState
+  /** line counts when known (commit details); undefined for binary files */
+  added?: number
+  removed?: number
 }
 
 export type RepoOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null

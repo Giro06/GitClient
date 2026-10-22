@@ -358,6 +358,18 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
       if (mod && (k === '=' || k === '+')) return go(() => api.zoom(1))
       if (mod && k === '-') return go(() => api.zoom(-1))
       if (mod && k === '0') return go(() => api.zoom(0))
+      if (k === 'escape' && !mod) {
+        const el2 = document.activeElement as HTMLElement | null
+        if (el2?.tagName === 'INPUT' || el2?.tagName === 'TEXTAREA') return el2.blur()
+        if (el2?.closest('.xterm')) return
+        return go(() => {
+          if (rebasePlanRef.current) setRebasePlan(null)
+          else if (mergeFileRef.current) setMergeFile(null)
+          else if (fileViewRef.current) setFileView(null)
+          else if (diffRef.current) setDiff(null)
+          else if (selectionRef.current?.kind === 'multi' || selectionRef.current?.kind === 'compare') setSelection(null)
+        })
+      }
       if (typing) return
       if (mod && k === 'z') return go(() => (e.shiftKey ? redo() : undo()))
       if (mod && k === 'y') return go(() => redo())
@@ -379,6 +391,16 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   })
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  const rebasePlanRef = useRef(rebasePlan)
+  rebasePlanRef.current = rebasePlan
+  const mergeFileRef = useRef(mergeFile)
+  mergeFileRef.current = mergeFile
+  const fileViewRef = useRef(fileView)
+  fileViewRef.current = fileView
+  const diffRef = useRef(diff)
+  diffRef.current = diff
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
 
   /** Friendly message + one-click fix for common git failures; raw stderr stays visible underneath. */
   const reportError = (label: string, raw: string): void => {

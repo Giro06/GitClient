@@ -68,7 +68,7 @@ export function Sidebar() {
         <Section id="local" title={t('local')} count={locals.length} collapsed={collapsed} toggle={toggle}>
           <Tree node={buildTree(locals)} depth={0} collapsed={collapsed} toggle={toggle} prefix="local" />
         </Section>
-        <Section id="remote" title={t('remote')} action={{ title: t('m_addRemote'), onClick: () => a.addRemote() }} count={[...remotesByName.values()].reduce((n, l) => n + l.length, 0)} collapsed={collapsed} toggle={toggle}>
+        <Section id="remote" title={t('remote')} action={{ title: t('m_addRemote'), onClick: () => a.addRemote() }} count={remotesByName.size} collapsed={collapsed} toggle={toggle}>
           {[...remotesByName.entries()].map(([remote, list]) => (
             <div key={remote}>
               <div className="sb-folder" style={{ paddingLeft: 14 }} onClick={() => toggle(`r:${remote}`)} onContextMenu={(e) => menus.open(e, menus.remote(remote))}>
@@ -171,7 +171,7 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
     <div
       className={`sb-item${r.isCurrent ? ' current' : ''}${isSel ? ' selected' : ''}${over ? ' drop' : ''}${hidden ? ' hidden-ref' : ''}${solo ? ' solo-ref' : ''}`}
       style={{ paddingLeft: 26 + depth * 12 }}
-      title={r.upstream ? `${r.name} ⇄ ${r.upstream}` : r.name}
+      title={[r.upstream ? `${r.name} ⇄ ${r.upstream}` : r.name, r.kind !== 'tag' && !r.isCurrent ? t('dblCheckout') : ''].filter(Boolean).join('\n')}
       onClick={() => select({ kind: 'commit', hash: r.hash })}
       onMouseEnter={() => r.kind !== 'tag' && focusBranch(r.name)}
       onMouseLeave={() => focusBranch(null)}

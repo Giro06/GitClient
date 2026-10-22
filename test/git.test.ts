@@ -118,9 +118,26 @@ describe('git service', () => {
     const merge = r.sh('rev-parse', 'HEAD').trim()
     const d = await commitDetail(r.dir, merge)
     expect(d.parents).toHaveLength(2)
-    expect(d.files).toEqual([{ path: 'b.txt', state: 'A' }])
+    expect(d.files).toEqual([{ path: 'b.txt', state: 'A', added: 1, removed: 0 }])
     expect(d.message).toBe('merge f')
     const rd = await commitDetail(r.dir, root)
-    expect(rd.files).toEqual([{ path: 'a.txt', state: 'A' }])
+    expect(rd.files).toEqual([{ path: 'a.txt', state: 'A', added: 1, removed: 0 }])
+  })
+})
+
+describe('commit detail line counts', () => {
+  it('counts added/removed lines per file, including renames, and leaves binaries without counts', async () => {
+    r = tempRepo()
+    r.write('a.txt', 'one\ntwo\nthree\n')
+    r.write('bin.dat', 'x\u0000y')
+    r.commit('base')
+    r.write('a.txt', 'one\nTWO\nthree\nfour\n')
+    r.sh('mv', 'bin.dat', 'moved.dat')
+    r.write('moved.dat', 'x\u0000z')
+    const h = r.commit('change')
+    const d = await commitDetail(r.dir, h)
+    expect(d.files.find((f) => f.path === 'a.txt')).toMatchObject({ added: 2, removed: 1 })
+    const bin = d.files.find((f) => f.path === 'moved.dat')!
+    expect(bin.added).toBeUndefined()
   })
 })

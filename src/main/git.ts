@@ -239,11 +239,22 @@ export async function commitDetail(repo: string, hash: string): Promise<CommitDe
   const meta = await gitOut(repo, ['show', '-s', `--format=%P${US}%an${US}%ae${US}%at${US}%cn${US}%ct${US}%B`, hash])
   const [parents, author, email, date, committer, commitDate, ...msg] = meta.split(US)
   const parentList = parents ? parents.split(' ') : []
-  const files = parseNameStatus(
-    parentList.length
-      ? await gitOut(repo, ['diff', '-z', '--name-status', '-M', parentList[0], hash])
-      : await gitOut(repo, ['diff-tree', '--root', '-r', '-z', '--name-status', '-M', '--no-commit-id', hash])
-  )
+  const range = parentList.length ? ['diff', parentList[0], hash] : ['diff-tree', '--root', '-r', '--no-commit-id', hash]
+  const [nameStatus, numstat] = await Promise.all([gitOut(repo, [...range, '-z', '--name-status', '-M']), gitOut(repo, [...range, '-z', '--numstat', '-M'])])
+  const files = parseNameStatus(nameStatus)
+  // numstat -z: "added\tremoved\tpath\0", renames "added\tremoved\t\0old\0new\0"; binary = "-\t-"
+  const counts = new Map<string, [number, number]>()
+  const parts = numstat.split('\0')
+  for (let i = 0; i < parts.length; i++) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/.exec(parts[i])
+    if (!m) continue
+    const path = m[3] === '' ? parts[(i += 2)] : m[3]
+    if (m[1] !== '-') counts.set(path, [Number(m[1]), Number(m[2])])
+  }
+  for (const f of files) {
+    const c = counts.get(f.path)
+    if (c) [f.added, f.removed] = c
+  }
   return {
     hash,
     parents: parentList,

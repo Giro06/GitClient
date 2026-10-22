@@ -176,6 +176,19 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         {(pills.length > 0 || ghost) && <span className="pill-line" style={{ background: pills.length ? color : PALETTE[ghost!.color] }} />}
       </div>
       <svg className="g-svg" width={width} height={ROW_H}>
+        {/* connector from the branch label to its commit, like GitKraken */}
+        {(pills.length > 0 || ghost) && (
+          <line
+            x1={0}
+            y1={ROW_H / 2}
+            x2={laneX(g.col) - NODE_R - 1}
+            y2={ROW_H / 2}
+            stroke={pills.length ? color : PALETTE[ghost!.color]}
+            strokeWidth={1.5}
+            strokeDasharray={pills.length ? undefined : '3 3'}
+            opacity={0.85}
+          />
+        )}
         {g.segs.map((s, i) => (
           <path key={i} d={segPath(s)} stroke={PALETTE[s.color]} strokeWidth={s.x1 === 0 && s.x2 === 0 && trunk ? 2.6 : 2.2} fill="none" strokeDasharray={s.dashed ? '3 3' : undefined} strokeLinecap="round" />
         ))}
@@ -193,7 +206,7 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
           </g>
         )}
       </svg>
-      <div className="g-msg">
+      <div className="g-msg" title={isWip ? '' : `${c.subject}\n${c.author} · ${fullTime(c.date)} · ${shortHash(c.hash)}`}>
         {isWip ? (
           <span className="wip-label">
             // WIP <span className="wip-count">{t('files', { n: dirtyCount })}</span>
