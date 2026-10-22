@@ -24,6 +24,7 @@ const PATHS: Record<string, string> = {
   redo: 'M11 5l2.5 2.5L11 10M13 7.5H6a3 3 0 0 0 0 6h2',
   eyeoff: 'M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8zM3 3l10 10',
   columns: 'M2.5 3h11v10h-11zM6.2 3v10M9.8 3v10',
+  list: 'M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5'
 }
 

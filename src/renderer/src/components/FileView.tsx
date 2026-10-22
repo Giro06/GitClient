@@ -2,17 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { BlameLine, FileHistoryEntry } from '../../../shared/types'
 import { api } from '../api'
 import { sendToClaude } from '../bridge'
-import { fullTime, initials, relTime, shortHash } from '../format'
+import { authorHue, fullTime, initials, relTime, shortHash } from '../format'
 import { t } from '../i18n'
 import { useRepo } from '../repo'
 import { DiffView } from './DiffView'
 import { Icon } from './Icon'
 
-const hue = (s: string): number => {
-  let h = 0
-  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return h % 360
-}
 
 /** File history (commits touching the file, each with its diff) and blame, side by side in one view. */
 export function FileView() {
@@ -76,7 +71,7 @@ export function FileView() {
             {!history && <div className="muted pad">{t('loading')}</div>}
             {history?.map((h) => (
               <div key={h.hash} className={`fh-item${picked?.hash === h.hash ? ' on' : ''}`} onClick={() => setPicked(h)} onDoubleClick={() => select({ kind: 'commit', hash: h.hash })}>
-                <span className="avatar sm" style={{ background: `hsl(${hue(h.author)} 38% 24%)`, color: `hsl(${hue(h.author)} 85% 82%)` }}>{initials(h.author)}</span>
+                <span className="avatar sm" style={{ background: `hsl(${authorHue(h.author)} 38% 24%)`, color: `hsl(${authorHue(h.author)} 85% 82%)` }}>{initials(h.author)}</span>
                 <div className="fh-main">
                   <div className="fh-subject">{h.subject}</div>
                   <div className="muted small">
@@ -118,7 +113,7 @@ export function FileView() {
                             <span className="muted small">{t('notCommitted')}</span>
                           ) : (
                             <span className="bl-info" onClick={() => select({ kind: 'commit', hash: l.hash })}>
-                              <span className="avatar xs" style={{ background: `hsl(${hue(l.author)} 38% 24%)`, color: `hsl(${hue(l.author)} 85% 82%)` }}>{initials(l.author)}</span>
+                              <span className="avatar xs" style={{ background: `hsl(${authorHue(l.author)} 38% 24%)`, color: `hsl(${authorHue(l.author)} 85% 82%)` }}>{initials(l.author)}</span>
                               <span className="bl-summary">{l.summary}</span>
                               <span className="bl-date">{relTime(l.date)}</span>
                               <button

@@ -528,7 +528,9 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
                 <MultiPanel hashes={selection.hashes} />
               ) : selection?.kind === 'compare' ? (
                 <ComparePanel hash={selection.hash} />
-              ) : null}
+              ) : (
+                <div className="panel-empty">{t('selectSomething')}</div>
+              )}
             </div>
           )}
         </div>

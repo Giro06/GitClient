@@ -5,9 +5,11 @@ test('terminal tab runs a real shell in the repo', async ({ app, repo }) => {
   await page.locator('.tb-btn', { hasText: 'Terminal' }).click()
   await page.locator('.term-tab', { hasText: 'Terminal' }).click()
   await page.locator('.xterm-host:visible .xterm-helper-textarea').waitFor({ state: 'attached' })
-  await page.waitForTimeout(800)
+  // a login shell with a heavy profile can take a while under load: wait for its prompt before typing
+  await expect(page.locator('.xterm-host:visible .xterm-rows')).not.toHaveText(/^\s*$/, { timeout: 20_000 })
+  await page.locator('.xterm-host:visible .xterm-helper-textarea').focus()
   await page.keyboard.type('echo e2e-$((40+2)) && pwd\n')
-  await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText('e2e-42')
+  await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText('e2e-42', { timeout: 20_000 })
   await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText(repo.dir.split('/').pop()!)
 })
 
@@ -16,8 +18,8 @@ test('Claude bridge types commit questions into the claude terminal', async ({ a
   await app.rows().first().click({ button: 'right' })
   await page.locator('.menu-item', { hasText: 'Claude: explain this commit' }).click()
   const term = page.locator('.xterm-host:visible .xterm-rows')
-  await expect(term).toContainText('FAKE CLAUDE READY')
-  await expect(term).toContainText('Explain what commit')
+  await expect(term).toContainText('FAKE CLAUDE READY', { timeout: 20_000 })
+  await expect(term).toContainText('Explain what commit', { timeout: 20_000 })
 })
 
 test('quitting with live terminals exits cleanly (no native abort)', async ({ app }) => {

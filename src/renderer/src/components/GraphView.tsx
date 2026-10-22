@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Commit, Ref } from '../../../shared/types'
-import { fullTime, initials, relTime, shortHash } from '../format'
+import { authorHue, fullTime, initials, relTime, shortHash } from '../format'
 import { assignBranches, BranchInfo, mergedBranchName, refColor, trunkName } from '../branches'
 import { GraphRow, layout, PALETTE, Seg, WIP } from '../graph'
 import { useActions, useRepo } from '../repo'
@@ -52,12 +52,6 @@ interface RowProps {
   cols: { author: boolean; date: boolean; sha: boolean }
 }
 
-/** Author -> stable hue, so the same person's avatar looks the same everywhere. */
-function authorHue(name: string): number {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return h % 360
-}
 
 
 const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount, ghost, focus, trunk, onFocus, onPick, multi, cols }: RowProps) {
@@ -97,6 +91,49 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
     return out.sort((x, y) => Number(!!y.local?.isCurrent) - Number(!!x.local?.isCurrent) || Number(!x.local) - Number(!y.local))
   }, [refs])
 
+  const [refsOpen, setRefsOpen] = useState(false)
+  const renderPill = (p: (typeof pills)[number], full: boolean) => {
+    const r = p.local ?? p.tag ?? p.remote[0]
+    const pc = p.tag ? color : refColor(r.name, trunk)
+    return (
+      <span
+        key={p.label}
+        className={`pill${p.local?.isCurrent ? ' current' : ''}${p.tag ? ' tag' : ''}${full ? ' full' : ''}`}
+        style={{ ['--c' as string]: pc }}
+        onMouseEnter={() => !p.tag && onFocus(r.name)}
+        onMouseLeave={() => onFocus(null)}
+        draggable={!p.tag}
+        onDragStart={(e) => {
+          e.stopPropagation()
+          e.dataTransfer.setData(DRAG_MIME, r.name)
+        }}
+        onContextMenu={(e) => {
+          e.stopPropagation()
+          setRefsOpen(false)
+          menus.open(e, menus.branch(r))
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          if (!p.tag && !p.local?.isCurrent) a.checkoutBranch(r)
+        }}
+        title={[p.local?.name, ...p.remote.map((x) => x.name), p.tag?.name].filter(Boolean).join('\n')}
+      >
+        {p.local?.isCurrent && <Icon name="check" size={11} />}
+        <span className="pill-label">{p.label}</span>
+        {p.local && (p.local.ahead || p.local.behind) ? (
+          <span className="pill-ab">
+            {p.local.behind ? `↓${p.local.behind}` : ''}
+            {p.local.ahead ? `↑${p.local.ahead}` : ''}
+          </span>
+        ) : null}
+        {/* compact label: the cloud tells it is on the remote too; the full list also shows the local icon */}
+        {full && p.local && <Icon name="repo" size={10} />}
+        {p.remote.length > 0 && <Icon name="cloud" size={11} />}
+        {p.tag && <Icon name="tag" size={10} />}
+      </span>
+    )
+  }
+
   return (
     <div
       className={`g-row${selected ? ' selected' : ''}${isHead ? ' head' : ''}${dim ? ' dim' : ''}${over ? ' drop' : ''}${isWip ? ' wip' : ''}${focus === 'out' ? ' unfocused' : focus === 'in' ? ' focused' : ''}`}
@@ -117,49 +154,12 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         if (src && dropTarget) a.dropBranch(e, src, dropTarget.name)
       }}
     >
-      <div className="g-refs" style={{ width: refsW }}>
-        {pills.slice(0, 2).map((p) => {
-          const r = p.local ?? p.tag ?? p.remote[0]
-          const pc = p.tag ? color : refColor(r.name, trunk)
-          return (
-            <span
-              key={p.label}
-              className={`pill${p.local?.isCurrent ? ' current' : ''}${p.tag ? ' tag' : ''}`}
-              style={{ ['--c' as string]: pc }}
-              onMouseEnter={() => !p.tag && onFocus(r.name)}
-              onMouseLeave={() => onFocus(null)}
-              draggable={!p.tag}
-              onDragStart={(e) => {
-                e.stopPropagation()
-                e.dataTransfer.setData(DRAG_MIME, r.name)
-              }}
-              onContextMenu={(e) => {
-                e.stopPropagation()
-                menus.open(e, menus.branch(r))
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation()
-                if (!p.tag && !p.local?.isCurrent) a.checkoutBranch(r)
-              }}
-              title={[p.local?.name, ...p.remote.map((x) => x.name), p.tag?.name].filter(Boolean).join('\n')}
-            >
-              {p.local?.isCurrent && <Icon name="check" size={11} />}
-              <span className="pill-label">{p.label}</span>
-              {p.local && (p.local.ahead || p.local.behind) ? (
-                <span className="pill-ab">
-                  {p.local.behind ? `↓${p.local.behind}` : ''}
-                  {p.local.ahead ? `↑${p.local.ahead}` : ''}
-                </span>
-              ) : null}
-              {p.local && <Icon name="repo" size={10} />}
-              {p.remote.length > 0 && <Icon name="cloud" size={11} />}
-              {p.tag && <Icon name="tag" size={10} />}
-            </span>
-          )
-        })}
-        {pills.length > 2 && (
-          <span className="pill more" style={{ ['--c' as string]: color }} title={pills.slice(2).map((p) => p.label).join('\n')}>
-            +{pills.length - 2}
+      <div className="g-refs" style={{ width: refsW }} onMouseEnter={() => pills.length > 1 && setRefsOpen(true)} onMouseLeave={(e) => !(e.relatedTarget as HTMLElement | null)?.closest?.('.refs-pop') && setRefsOpen(false)}>
+        {/* One readable label + a "+N" badge; hovering opens every ref at full length (GitKraken style). */}
+        {pills.slice(0, 1).map((p) => renderPill(p, false))}
+        {pills.length > 1 && (
+          <span className="pill more" style={{ ['--c' as string]: color }} onMouseEnter={() => setRefsOpen(true)}>
+            +{pills.length - 1}
           </span>
         )}
         {pills.length === 0 && ghost && (
@@ -175,6 +175,11 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         )}
         {(pills.length > 0 || ghost) && <span className="pill-line" style={{ background: pills.length ? color : PALETTE[ghost!.color] }} />}
       </div>
+      {refsOpen && pills.length > 1 && (
+        <div className="refs-pop" style={{ minWidth: refsW - 6 }} onMouseLeave={() => setRefsOpen(false)}>
+          {pills.map((p) => renderPill(p, true))}
+        </div>
+      )}
       <svg className="g-svg" width={width} height={ROW_H}>
         {/* connector from the branch label to its commit, like GitKraken */}
         {(pills.length > 0 || ghost) && (
@@ -247,7 +252,7 @@ export function GraphView() {
   const [scrollTop, setScrollTop] = useState(0)
   const [viewH, setViewH] = useState(800)
   const [query, setQuery] = useState('')
-  const [refsW, setRefsW] = useState(() => getPref<number>('refsW', 190))
+  const [refsW, setRefsW] = useState(() => getPref<number>('refsW', 230))
 
   const commits = useMemo<Commit[]>(() => {
     if (!dirtyCount) return snap.commits

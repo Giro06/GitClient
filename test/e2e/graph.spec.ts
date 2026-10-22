@@ -29,7 +29,10 @@ test('draws the commit graph with lanes, pills and the sidebar', async ({ app })
   await expect(page.locator('.g-row').first().locator('.g-svg path')).toHaveCount(2)
   // pills: current branch + tag on the merge commit
   await expect(page.locator('.g-row').first().locator('.pill.current')).toContainText('main')
-  await expect(page.locator('.g-row').first().locator('.pill.tag')).toContainText('v0.1')
+  // the tag shares the row: it is behind "+1" and shown in full on hover
+  await expect(page.locator('.g-row').first().locator('.pill.more')).toHaveText('+1')
+  await page.locator('.g-row').first().locator('.g-refs').hover()
+  await expect(page.locator('.g-row').first().locator('.refs-pop .pill.tag')).toContainText('v0.1')
   // sidebar tree groups feature/*
   await expect(page.locator('.sb-folder', { hasText: 'feature' })).toBeVisible()
   await expect(page.locator('.sb-item.current')).toContainText('main')

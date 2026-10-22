@@ -1,19 +1,27 @@
 import { useEffect, useState } from 'react'
 import type { CommitDetail, StatusFile } from '../../../shared/types'
 import { api } from '../api'
-import { fullTime, initials, shortHash } from '../format'
+import { authorHue, fullTime, initials, relTime, shortHash } from '../format'
 import { useActions, useRepo } from '../repo'
+import { FileList, ListModeToggle } from './FileList'
 import { Icon } from './Icon'
 import { useMenus } from '../menus'
 import { t } from '../i18n'
 
-export function FileRow({ f, active, onClick, actions, onContextMenu }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void }) {
+export function FileRow({ f, active, onClick, actions, onContextMenu, depth }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number }) {
+  const tree = depth !== undefined
   const slash = f.path.lastIndexOf('/')
   return (
-    <div className={`file-row${active ? ' active' : ''}`} onClick={onClick} onContextMenu={onContextMenu} title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}>
+    <div
+      className={`file-row${active ? ' active' : ''}`}
+      style={tree ? { paddingLeft: 24 + depth! * 14 } : undefined}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}
+    >
       <span className={`fstate s-${f.state === '?' ? 'N' : f.state}`}>{f.state === '?' ? 'N' : f.state}</span>
       <span className="fname">{f.path.slice(slash + 1)}</span>
-      <span className="fdir">{slash > 0 ? f.path.slice(0, slash) : ''}</span>
+      <span className="fdir">{!tree && slash > 0 ? f.path.slice(0, slash) : ''}</span>
       {f.added !== undefined && (
         <span className="fstat">
           {f.added > 0 && <span className="plus">+{f.added}</span>}
@@ -52,11 +60,13 @@ export function CommitPanel({ hash }: { hash: string }) {
         <h2 className="cp-subject">{subject}</h2>
         {body.join('\n').trim() && <pre className="cp-body">{body.join('\n').trim()}</pre>}
         <div className="cp-author">
-          <span className="avatar">{initials(d.author)}</span>
+          <span className="avatar" style={{ background: `hsl(${authorHue(d.author)} 38% 24%)`, color: `hsl(${authorHue(d.author)} 85% 82%)` }}>
+            {initials(d.author)}
+          </span>
           <div>
             <div><b>{d.author}</b> <span className="muted">{d.email}</span></div>
-            <div className="muted small">
-              {t('authored', { date: fullTime(d.date) })}
+            <div className="muted small" title={fullTime(d.date)}>
+              {relTime(d.date)} · {t('authored', { date: fullTime(d.date) })}
               {d.committer !== d.author ? t('committedBy', { name: d.committer }) : ''}
             </div>
           </div>
@@ -74,23 +84,26 @@ export function CommitPanel({ hash }: { hash: string }) {
       </div>
       <div className="panel-section-title">
         {t('filesChanged', { n: d.files.length })}
+        <ListModeToggle />
         <span className="fstat total">
           <span className="plus">+{d.files.reduce((n, f) => n + (f.added ?? 0), 0)}</span>
           <span className="minus">−{d.files.reduce((n, f) => n + (f.removed ?? 0), 0)}</span>
         </span>
         {d.parents.length > 1 && <span className="muted small">{t('vsFirstParent')}</span>}
       </div>
-      <div className="file-list">
-        {d.files.map((f) => (
+      <FileList
+        files={d.files}
+        render={(f, o) => (
           <FileRow
             key={f.path}
+            depth={o.depth}
             f={f}
             active={isActive(f.path)}
             onClick={() => openDiff({ kind: 'commit', hash: d.hash, parent: d.parents[0], path: f.path })}
             onContextMenu={(e) => menus.open(e, menus.file(f.path, d.hash, f.state === 'D'))}
           />
-        ))}
-      </div>
+        )}
+      />
     </div>
   )
 }

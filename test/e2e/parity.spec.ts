@@ -252,6 +252,7 @@ test.describe('commit actions', () => {
 
   test('compare a commit against the working directory', async ({ app, repo }) => {
     repo.write('b.txt', 'b changed\n')
+    await expect(app.page.locator('.g-row.wip')).toBeVisible()
     await pick(app.page, row(app.page, 'B main work'), 'Compare commit against working directory')
     await app.page.locator('.file-row', { hasText: 'b.txt' }).click()
     await expect(app.page.locator('.dl.add .code')).toHaveText('b changed')
@@ -287,6 +288,7 @@ test.describe('stash, tag, file, remote actions', () => {
 
   test('restore a file from a commit', async ({ app, repo }) => {
     repo.write('b.txt', 'broken\n')
+    await expect(app.page.locator('.g-row.wip')).toBeVisible() // rows shift down when WIP appears; click after that
     await row(app.page, 'B main work').click()
     await pick(app.page, app.page.locator('.file-row', { hasText: 'b.txt' }), 'Restore file from this commit')
     await expect.poll(() => readFileSync(join(repo.dir, 'b.txt'), 'utf8')).toBe('b\n')

@@ -436,6 +436,11 @@ const en = {
   tipTerminal: 'Terminal and Claude Code panel',
   dblCheckout: 'Double-click to check out',
 
+  viewAsPath: 'View as list',
+  viewAsTree: 'View as tree',
+
+  selectSomething: 'Select a commit to see its details, or the // WIP row to commit.',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -863,6 +868,11 @@ const tr: Record<Key, string> = {
   tipPop: "Son stash'i pop et",
   tipTerminal: 'Terminal ve Claude Code paneli',
   dblCheckout: 'Checkout için çift tıkla',
+
+  viewAsPath: 'Liste olarak göster',
+  viewAsTree: 'Ağaç olarak göster',
+
+  selectSomething: "Detayları görmek için bir commit, commit atmak için // WIP satırını seç.",
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

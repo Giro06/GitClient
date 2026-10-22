@@ -6,6 +6,7 @@ import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
 import { useMenus } from '../menus'
 import { FileRow } from './CommitPanel'
+import { FileList, ListModeToggle } from './FileList'
 import { Icon } from './Icon'
 import { t } from '../i18n'
 
@@ -143,14 +144,18 @@ export function WipPanel() {
 
       <div className="panel-section-title">
         {t('unstaged', { n: st.unstaged.length })}
+        <ListModeToggle />
         {st.unstaged.length > 0 && (
           <button className="small-btn" onClick={() => stage(['.'])}>{t('stageAll')}</button>
         )}
       </div>
-      <div className="file-list grow">
-        {st.unstaged.map((f) => (
+      <FileList
+        className="grow"
+        files={st.unstaged}
+        render={(f, o) => (
           <FileRow
             key={f.path}
+            depth={o.depth}
             f={f}
             active={isActive('unstaged', f.path)}
             onClick={() => openDiff({ kind: 'unstaged', path: f.path, untracked: f.state === '?' })}
@@ -162,8 +167,8 @@ export function WipPanel() {
               </>
             }
           />
-        ))}
-      </div>
+        )}
+      />
 
       <div className="panel-section-title">
         {t('staged', { n: st.staged.length })}
@@ -171,18 +176,21 @@ export function WipPanel() {
           <button className="small-btn" onClick={() => unstage(st.staged.map((f) => f.path))}>{t('unstageAll')}</button>
         )}
       </div>
-      <div className="file-list grow">
-        {st.staged.map((f) => (
+      <FileList
+        className="grow"
+        files={st.staged}
+        render={(f, o) => (
           <FileRow
             key={f.path}
+            depth={o.depth}
             f={f}
             active={isActive('staged', f.path)}
             onClick={() => openDiff({ kind: 'staged', path: f.path })}
             onContextMenu={(e) => ui.menu(e, [{ label: t('unstage'), onClick: () => unstage([f.path]) }])}
             actions={<button className="icon-btn unstage" title={t('unstage')} onClick={() => unstage([f.path])}><Icon name="minus" size={12} /></button>}
           />
-        ))}
-      </div>
+        )}
+      />
 
       <div className="commit-box">
         <div className="commit-subject-row">
