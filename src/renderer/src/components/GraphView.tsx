@@ -7,7 +7,7 @@ import { useActions, useRepo } from '../repo'
 import { getPref, setPref } from '../prefs'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
-import { DRAG_MIME } from './Sidebar'
+import { CiDot, DRAG_MIME } from './Sidebar'
 import { useMenus } from '../menus'
 import { WipComposer } from './WipComposer'
 import { t } from '../i18n'
@@ -93,6 +93,11 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
   }, [refs])
 
   const [refsOpen, setRefsOpen] = useState(false)
+  const { prs } = useRepo()
+  const pr = (p: (typeof pills)[number]) => {
+    const name = p.local?.name ?? p.remote[0]?.name.split('/').slice(1).join('/')
+    return name ? prs?.find((x) => x.head === name) : undefined
+  }
   const renderPill = (p: (typeof pills)[number], full: boolean) => {
     const r = p.local ?? p.tag ?? p.remote[0]
     const pc = p.tag ? color : refColor(r.name, trunk)
@@ -121,6 +126,12 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
       >
         {p.local?.isCurrent && <Icon name="check" size={11} />}
         <span className="pill-label">{p.label}</span>
+        {pr(p) && (
+          <span className="pill-pr" title={`#${pr(p)!.number} ${pr(p)!.title}`} onClick={(e) => (e.stopPropagation(), window.open(pr(p)!.url))}>
+            #{pr(p)!.number}
+            <CiDot ci={pr(p)!.ci} />
+          </span>
+        )}
         {p.local && (p.local.ahead || p.local.behind) ? (
           <span className="pill-ab">
             {p.local.behind ? `↓${p.local.behind}` : ''}

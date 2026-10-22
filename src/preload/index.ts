@@ -44,6 +44,8 @@ const api: Api = {
     logout: (login) => ipcRenderer.invoke('github-logout', login),
     hasCredential: (login) => ipcRenderer.invoke('github-has-credential', login),
     diagnose: (repo) => ipcRenderer.invoke('github-diagnose', repo),
+    pulls: (repo) => ipcRenderer.invoke('github-pulls', repo),
+    createPull: (repo, pr) => ipcRenderer.invoke('github-create-pull', repo, pr),
     repos: (login) => ipcRenderer.invoke('github-repos', login)
   },
   claudeCommitMessage: (repo) => ipcRenderer.invoke('claude-commit-message', repo),

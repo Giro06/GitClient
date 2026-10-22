@@ -81,6 +81,9 @@ export function useMenus() {
     } else {
       items.push(SEP, { label: t('m_delete', { name: ref.name }), danger: true, onClick: () => a.deleteBranch(ref) })
     }
+    // GitKraken: "Start a pull request" from a branch that has no open PR yet (GitHub remotes only)
+    const short = ref.kind === 'remote' ? ref.name.split('/').slice(1).join('/') : ref.name
+    if (r.prs && short !== a.trunk && !r.prs.some((p) => p.head === short)) items.push(SEP, { label: t('prStart'), onClick: () => r.openPrDialog(short) })
     items.push(SEP, ...hideItems(ref), SEP, { label: t('m_copyBranch'), onClick: () => copy(ref.name) })
     if (!isCur) items.push({ label: t('m_explainBranch'), onClick: () => a.compareClaude(ref.name) })
     return tidy(items)

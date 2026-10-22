@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { credentialInput, diagnoseRepoAccess, listRepos, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
+import { ciState, createPull, credentialInput, diagnoseRepoAccess, listPulls, listRepos, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
 
 /** Fake fetch answering from a queue of [urlPart, body, status?]. */
 function fakeFetch(queue: [string, unknown, number?, Record<string, string>?][]): typeof fetch & { calls: string[] } {
@@ -132,5 +132,31 @@ describe('github credentials go to git\'s credential helper', () => {
     await removeCredential(dir, 'work-acc')
     expect(await hasCredential(dir, 'work-acc')).toBe(false)
     expect(await hasCredential(dir, 'home-acc')).toBe(true)
+  })
+})
+
+describe('pull requests', () => {
+  it('rolls check runs up into one CI state', () => {
+    expect(ciState([])).toBeNull()
+    expect(ciState([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }])).toBe('success')
+    expect(ciState([{ status: 'in_progress', conclusion: null }, { status: 'completed', conclusion: 'success' }])).toBe('pending')
+    expect(ciState([{ status: 'in_progress', conclusion: null }, { status: 'completed', conclusion: 'failure' }])).toBe('failure')
+  })
+
+  it('lists open PRs with their CI state', async () => {
+    const f = fakeFetch([
+      ['/repos/o/r/pulls', [{ number: 7, title: 'Add dash', user: { login: 'ozan' }, head: { ref: 'feature/dash', sha: 'abc', repo: { full_name: 'o/r' } }, base: { ref: 'main' }, draft: false, html_url: 'https://github.com/o/r/pull/7', updated_at: '2026-10-01' }]],
+      ['/repos/o/r/commits/abc/check-runs', { check_runs: [{ status: 'completed', conclusion: 'failure' }] }]
+    ])
+    expect(await listPulls('t', 'o', 'r', f)).toEqual([
+      { number: 7, title: 'Add dash', author: 'ozan', head: 'feature/dash', headSha: 'abc', headRepo: 'o/r', base: 'main', draft: false, url: 'https://github.com/o/r/pull/7', updatedAt: '2026-10-01', ci: 'failure' }
+    ])
+  })
+
+  it('creates a PR and surfaces GitHub validation errors', async () => {
+    const ok = fakeFetch([['/repos/o/r/pulls', { number: 8, html_url: 'https://github.com/o/r/pull/8' }, 201]])
+    expect(await createPull('t', 'o', 'r', { title: 'x', body: '', head: 'f', base: 'main', draft: false }, ok)).toEqual({ number: 8, url: 'https://github.com/o/r/pull/8' })
+    const bad = fakeFetch([['/repos/o/r/pulls', { message: 'Validation Failed', errors: [{ message: 'A pull request already exists for o:f.' }] }, 422]])
+    await expect(createPull('t', 'o', 'r', { title: 'x', body: '', head: 'f', base: 'main', draft: false }, bad)).rejects.toThrow('A pull request already exists')
   })
 })

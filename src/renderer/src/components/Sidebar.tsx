@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type { Ref, Stash } from '../../../shared/types'
 import { useActions, useRepo } from '../repo'
 import { useMenus } from '../menus'
+import { useUi } from '../ui'
+import { sendToClaude } from '../bridge'
 import { Icon } from './Icon'
 import { refColor, trunkName } from '../branches'
 import { t } from '../i18n'
@@ -35,7 +37,7 @@ function buildTree(refs: Ref[], strip = 0): TreeNode {
 }
 
 export function Sidebar() {
-  const { snap } = useRepo()
+  const { snap, prs } = useRepo()
   const menus = useMenus()
   const a = useActions()
   const [filter, setFilter] = useState('')
@@ -80,6 +82,13 @@ export function Sidebar() {
             </div>
           ))}
         </Section>
+        {prs && (
+          <Section id="prs" title={t('prSection')} count={prs.length} collapsed={collapsed} toggle={toggle}>
+            {prs.map((pr) => (
+              <PrItem key={pr.number} pr={pr} />
+            ))}
+          </Section>
+        )}
         <Section id="tags" title={t('tags')} count={tags.length} collapsed={collapsed} toggle={toggle} defaultClosed>
           {tags.map((t) => (
             <RefItem key={t.fullName} r={t} label={t.name} depth={0} />
@@ -222,6 +231,44 @@ function StashItem({ s }: { s: Stash }) {
     >
       <Icon name="stash" size={12} />
       <span className="sb-label">{s.message.replace(/^(WIP on|On) [^:]+: /, '')}</span>
+    </div>
+  )
+}
+
+export function CiDot({ ci }: { ci: import('../../../shared/types').CiState }) {
+  if (!ci) return null
+  return <span className={`ci-dot ${ci}`} title={t(`prCi_${ci}` as never)} />
+}
+
+function PrItem({ pr }: { pr: import('../../../shared/types').PullRequest }) {
+  const { snap, select } = useRepo()
+  const a = useActions()
+  const ui = useUi()
+  const target = snap.refs.find((r) => r.kind === 'head' && r.name === pr.head) ?? snap.refs.find((r) => r.kind === 'remote' && r.name.split('/').slice(1).join('/') === pr.head)
+  return (
+    <div
+      className="sb-item pr-item"
+      style={{ paddingLeft: 26 }}
+      title={`#${pr.number} ${pr.title}\n${pr.head} → ${pr.base} · @${pr.author}`}
+      onClick={() => target && select({ kind: 'commit', hash: target.hash })}
+      onDoubleClick={() => a.checkoutPr(pr)}
+      onContextMenu={(e) =>
+        ui.menu(e, [
+          { label: t('prCheckout'), onClick: () => a.checkoutPr(pr) },
+          { label: t('prOpenOnGitHub'), onClick: () => window.open(pr.url) },
+          { label: t('prCopyLink'), onClick: () => navigator.clipboard.writeText(pr.url) },
+          { separator: true },
+          {
+            label: t('prReviewClaude'),
+            onClick: () => sendToClaude(`Review pull request #${pr.number} "${pr.title}" (${pr.head} -> ${pr.base}). Fetch it if needed and look at \`git diff ${pr.base}...${pr.head}\`. Point out bugs, risks and missing tests.`)
+          }
+        ])
+      }
+    >
+      <span className="pr-num">#{pr.number}</span>
+      <span className="sb-label">{pr.title}</span>
+      {pr.draft && <span className="badge-sm">draft</span>}
+      <CiDot ci={pr.ci} />
     </div>
   )
 }

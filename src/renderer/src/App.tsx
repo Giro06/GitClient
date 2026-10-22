@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DiffSource, GitResult, GraphFilter, RepoSnapshot } from '../../shared/types'
+import type { DiffSource, GitResult, GraphFilter, PullRequest, RepoSnapshot } from '../../shared/types'
 import { api } from './api'
 import { onClaudeSend } from './bridge'
 import { CommitPanel } from './components/CommitPanel'
@@ -8,6 +8,7 @@ import { Palette } from './components/Palette'
 import { RebasePanel } from './components/RebasePanel'
 import { Incoming, IncomingBanner } from './components/IncomingBanner'
 import { ShortcutsModal } from './components/ShortcutsModal'
+import { PrDialog } from './components/PrDialog'
 import { DiffView } from './components/DiffView'
 import { FileView } from './components/FileView'
 import { GraphView } from './components/GraphView'
@@ -20,7 +21,6 @@ import { RepoHub } from './components/RepoHub'
 import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
-import { parseGitHubRemote } from '../../shared/github-url'
 import { Draft, emptyDraft } from './commit'
 import { explainGitError } from './gitErrors'
 import { getPref, setPref } from './prefs'
@@ -238,6 +238,15 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   }
   const [rebasePlan, setRebasePlan] = useState<RebasePlan | null>(null)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
+  const [prs, setPrs] = useState<PullRequest[] | null>(null)
+  const [prDialog, setPrDialog] = useState<string | null>(null)
+  const reloadPrs = async (): Promise<void> => {
+    const r = await api.github.pulls(repo)
+    setPrs(r.ok ? r.prs : null)
+  }
+  useEffect(() => {
+    reloadPrs()
+  }, [repo]) // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraftState] = useState<Draft>(() => emptyDraft(repo))
   const setDraft = (patch: Partial<Draft>): void =>
     setDraftState((d) => {
@@ -447,6 +456,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     const before = s.status.behind
     const res = await api.git(repo, ['fetch', '--all', '--prune', '--quiet'])
     if (!res.ok) return // offline / not signed in: stay quiet, the manual Fetch shows the error
+    reloadPrs()
     const after = (await refresh())?.status
     if (after?.upstream && after.behind > before) {
       const authors = (await api.git(repo, ['log', '--format=%an', `HEAD..${after.upstream}`])).out.split('\n').filter(Boolean)
@@ -564,13 +574,12 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         openRebase: setRebasePlan,
         layout,
         setLayout,
-        openPrForBranch: false,
+        openPrForBranch: !!prs?.some((p) => p.head === snap.status.branch),
+        prs,
+        reloadPrs,
         draft,
         setDraft,
-        openPrDialog: (branch: string) => {
-          const gh = snap.identity.remoteUrl ? parseGitHubRemote(snap.identity.remoteUrl) : null
-          if (gh) window.open(`https://github.com/${gh.owner}/${gh.repo}/compare/${encodeURIComponent(branch)}?expand=1`)
-        }
+        openPrDialog: (branch: string) => setPrDialog(branch)
       }}
     >
       <div className="app">
@@ -613,6 +622,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
       </div>
       {palette && <Palette onClose={() => setPalette(false)} onOpenRepo={onOpenRepo} toggleTerm={() => setTermOpen((o) => !o)} />}
       {shortcuts && <ShortcutsModal onClose={() => setShortcuts(false)} />}
+      {prDialog && <PrDialog branch={prDialog} onClose={() => setPrDialog(null)} />}
     </RepoContext.Provider>
   )
 }

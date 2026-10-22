@@ -193,3 +193,73 @@ export async function listRepos(token: string, f: Fetch = fetch, maxPages = 10):
   }
   return out
 }
+
+export type CiState = 'success' | 'failure' | 'pending' | null
+
+export interface PullRequest {
+  number: number
+  title: string
+  author: string
+  head: string // branch name
+  headSha: string
+  headRepo: string | null // "owner/repo"; differs from the base repo for forks
+  base: string
+  draft: boolean
+  url: string
+  updatedAt: string
+  ci: CiState
+}
+
+const ghHeaders = (token: string): Record<string, string> => ({ Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` })
+
+/** Roll check runs up into one state: any failure wins, then anything still running, else success. */
+export function ciState(runs: { status: string; conclusion: string | null }[]): CiState {
+  if (!runs.length) return null
+  if (runs.some((r) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(r.conclusion ?? ''))) return 'failure'
+  if (runs.some((r) => r.status !== 'completed')) return 'pending'
+  return 'success'
+}
+
+export async function listPulls(token: string, owner: string, repo: string, f: Fetch = fetch): Promise<PullRequest[]> {
+  const r = await f(`${API}/repos/${owner}/${repo}/pulls?state=open&per_page=50&sort=updated&direction=desc`, { headers: ghHeaders(token) })
+  if (!r.ok) throw new Error(`GitHub ${r.status}`)
+  const list = (await r.json()) as Record<string, any>[] // eslint-disable-line @typescript-eslint/no-explicit-any
+  const prs: PullRequest[] = list.map((p) => ({
+    number: p.number,
+    title: p.title,
+    author: p.user?.login ?? '',
+    head: p.head?.ref ?? '',
+    headSha: p.head?.sha ?? '',
+    headRepo: p.head?.repo?.full_name ?? null,
+    base: p.base?.ref ?? '',
+    draft: !!p.draft,
+    url: p.html_url,
+    updatedAt: p.updated_at,
+    ci: null
+  }))
+  // CI for the most recently updated ones (one request each)
+  await Promise.all(
+    prs.slice(0, 20).map(async (p) => {
+      try {
+        const c = await f(`${API}/repos/${owner}/${repo}/commits/${p.headSha}/check-runs?per_page=100`, { headers: ghHeaders(token) })
+        if (c.ok) p.ci = ciState(((await c.json()) as { check_runs: { status: string; conclusion: string | null }[] }).check_runs ?? [])
+      } catch {
+        /* leave unknown */
+      }
+    })
+  )
+  return prs
+}
+
+export async function createPull(
+  token: string,
+  owner: string,
+  repo: string,
+  pr: { title: string; body: string; head: string; base: string; draft: boolean },
+  f: Fetch = fetch
+): Promise<{ number: number; url: string }> {
+  const r = await f(`${API}/repos/${owner}/${repo}/pulls`, { method: 'POST', headers: { ...ghHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify(pr) })
+  const j = (await r.json()) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!r.ok) throw new Error(j.errors?.[0]?.message ?? j.message ?? `GitHub ${r.status}`)
+  return { number: j.number, url: j.html_url }
+}

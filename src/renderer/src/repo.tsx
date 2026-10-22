@@ -59,6 +59,9 @@ export interface RepoCtx {
   setLayout(l: Layout): void
   /** an open pull request exists for the checked-out branch */
   openPrForBranch: boolean
+  /** open PRs of the GitHub remote; null when the repo is not on GitHub or not reachable */
+  prs: import('../../shared/types').PullRequest[] | null
+  reloadPrs(): Promise<void>
   draft: import('./commit').Draft
   setDraft(patch: Partial<import('./commit').Draft>): void
   openPrDialog(branch: string): void
@@ -506,6 +509,23 @@ export function useActions() {
     if (await ui.confirm(t('removeRemoteQ', { name }), undefined, true)) await run(t('m_removeRemote', { name }), ['remote', 'remove', name])
   }
 
+  /** Check out a PR: same-repo PRs get a tracking branch, forks a local pr/<n> branch from refs/pull. */
+  const checkoutPr = async (pr: import('../../shared/types').PullRequest): Promise<void> => {
+    const remote = snap.remotes.includes('origin') ? 'origin' : snap.remotes[0]
+    const sameRepo = !pr.headRepo || snap.identity.remoteUrl?.toLowerCase().includes(pr.headRepo.toLowerCase())
+    if (sameRepo) {
+      if (localExists(pr.head)) return void (await withAutoStash(`Checkout ${pr.head}`, ['switch', pr.head], `checking out "${pr.head}"`))
+      const f = await run(`Fetch ${pr.head}`, ['fetch', remote, pr.head], { quiet: true })
+      if (!f.ok) return r.reportError('Fetch', f.err.trim())
+      await withAutoStash(`Checkout ${pr.head}`, ['switch', '--track', `${remote}/${pr.head}`], `checking out "${pr.head}"`)
+      return
+    }
+    const local = `pr/${pr.number}`
+    const f = await run(`Fetch PR #${pr.number}`, ['fetch', remote, `pull/${pr.number}/head:${local}`], { quiet: true })
+    if (!f.ok && !localExists(local)) return r.reportError('Fetch', f.err.trim())
+    await withAutoStash(`Checkout ${local}`, ['switch', local], `checking out "${local}"`)
+  }
+
   const stageAll = (): Promise<GitResult> => run('Stage', ['add', '-A'])
   const unstageAll = (): Promise<GitResult> =>
     snap.status.head ? run('Unstage', ['reset', '-q']) : run('Unstage', ['rm', '--cached', '-r', '-q', '.'])
@@ -567,6 +587,7 @@ export function useActions() {
     removeRemote,
     stageAll,
     unstageAll,
+    checkoutPr,
     commitMessage: (): Promise<GitResult> => api.claudeCommitMessage(r.repo)
   }
 }

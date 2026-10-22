@@ -96,6 +96,22 @@ export interface RemoteRepo {
   sshUrl: string
 }
 
+export type CiState = 'success' | 'failure' | 'pending' | null
+
+export interface PullRequest {
+  number: number
+  title: string
+  author: string
+  head: string
+  headSha: string
+  headRepo: string | null
+  base: string
+  draft: boolean
+  url: string
+  updatedAt: string
+  ci: CiState
+}
+
 /** Why the repo's GitHub remote is not reachable, as far as the signed-in accounts can tell. */
 export type AccessDiagnosis =
   | { kind: 'oauth-restricted'; org: string; login: string; url: string }
@@ -250,6 +266,9 @@ export interface Api {
     logout(login: string): Promise<void>
     hasCredential(login: string): Promise<boolean>
     diagnose(repo: string): Promise<AccessDiagnosis>
+    /** Open PRs of the repo's GitHub remote, using whichever signed-in account can see it. */
+    pulls(repo: string): Promise<{ ok: true; prs: PullRequest[]; owner: string; name: string } | { ok: false; error: string }>
+    createPull(repo: string, pr: { title: string; body: string; head: string; base: string; draft: boolean }): Promise<{ ok: true; number: number; url: string } | { ok: false; error: string }>
     /** Repos visible to a signed-in login, plus the orgs it belongs to. */
     repos(login: string): Promise<{ ok: true; repos: RemoteRepo[]; orgs: string[] } | { ok: false; error: string }>
   }

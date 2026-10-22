@@ -573,3 +573,17 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .panel.wip .wip-zone { max-height: 45%; }
 .panel.wip .wip-zone .file-list.grow { max-height: none; flex: 0 1 auto; overflow-y: auto; }
 .wip-zone.file-drop::after { content: attr(data-hint); position: absolute; right: 12px; top: 10px; font-size: 11px; color: var(--accent); font-weight: 700; }
+
+/* ---------- pull requests ---------- */
+.pr-num { font: 600 11px var(--mono); color: var(--fg3); flex: none; }
+.pr-item .sb-label { color: var(--fg); }
+.ci-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.ci-dot.success { background: var(--green); }
+.ci-dot.failure { background: var(--red); }
+.ci-dot.pending { background: var(--yellow); animation: ci-pulse 1.2s ease-in-out infinite; }
+@keyframes ci-pulse { 50% { opacity: 0.35; } }
+.pill-pr { display: inline-flex; align-items: center; gap: 4px; font: 700 10px var(--mono); background: #0004; border-radius: 3px; padding: 0 4px; cursor: pointer; }
+.pr-dialog { width: 600px; }
+.pr-route { display: flex; align-items: center; gap: 10px; }
+.pr-route select { padding: 4px 8px; }
+.pr-body-label { display: flex; align-items: center; justify-content: space-between; }

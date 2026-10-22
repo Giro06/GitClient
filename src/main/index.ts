@@ -5,7 +5,7 @@ import { basename, delimiter, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
-import { diagnoseRepoAccess, fetchOrgs, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
+import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
 import { applyPatch, blame, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -277,6 +277,44 @@ function registerIpc(): void {
     try {
       const [repos, orgs] = await Promise.all([listRepos(token), fetchOrgs(token)])
       return { ok: true, repos, orgs }
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) }
+    }
+  })
+  /** owner/repo of the repo's GitHub remote and a token of a signed-in account that can read it. */
+  const githubAccess = async (repo: string): Promise<{ owner: string; name: string; token: string } | { error: string }> => {
+    const remotes = (await git(repo, ['remote'])).out.split('\n').filter(Boolean)
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0]
+    const gh = remote ? parseGitHubRemote((await git(repo, ['remote', 'get-url', remote])).out) : null
+    if (!gh) return { error: 'not-github' }
+    let profiles: Profile[] = []
+    try {
+      profiles = JSON.parse(readFileSync(join(app.getPath('userData'), 'profiles.json'), 'utf8'))
+    } catch {
+      /* none */
+    }
+    const local = (await git(repo, ['config', '--local', 'credential.username'])).out.trim()
+    const logins = [...new Set([local, ...profiles.map((p) => p.githubLogin ?? '')].filter(Boolean))]
+    for (const login of logins) {
+      const token = await getToken(app.getPath('home'), login)
+      if (token && (await diagnoseRepoAccess(token, gh.owner, gh.repo)).kind === 'ok') return { owner: gh.owner, name: gh.repo, token }
+    }
+    return { error: 'no-access' }
+  }
+  ipcMain.handle('github-pulls', async (_e, repo: string) => {
+    const acc = await githubAccess(repo)
+    if ('error' in acc) return { ok: false, error: acc.error }
+    try {
+      return { ok: true, prs: await listPulls(acc.token, acc.owner, acc.name), owner: acc.owner, name: acc.name }
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) }
+    }
+  })
+  ipcMain.handle('github-create-pull', async (_e, repo: string, pr: { title: string; body: string; head: string; base: string; draft: boolean }) => {
+    const acc = await githubAccess(repo)
+    if ('error' in acc) return { ok: false, error: acc.error }
+    try {
+      return { ok: true, ...(await createPull(acc.token, acc.owner, acc.name, pr)) }
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) }
     }
