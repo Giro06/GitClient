@@ -21,6 +21,7 @@ const PATHS: Record<string, string> = {
   file: 'M4 1.5h5.5L12.5 4.5V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5zM9.5 1.5v3h3',
   head: 'M3 8.5l3 3 7-7',
   warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01',
+  redo: 'M11 5l2.5 2.5L11 10M13 7.5H6a3 3 0 0 0 0 6h2',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5'
 }
 

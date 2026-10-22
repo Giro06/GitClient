@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
-  const { snap, busy, run } = useRepo()
+  const { snap, busy, run, undo } = useRepo()
   const a = useActions()
   const ui = useUi()
   const st = snap.status
@@ -58,6 +58,15 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
         <IdentityChip />
       </div>
       <div className="tb-center">
+        <button className="tb-btn" onClick={undo.undo} disabled={!undo.canUndo} title={undo.canUndo ? `${t('undo')}: ${undo.canUndo} (⌘Z)` : t('nothingToUndo')}>
+          <Icon name="undo" />
+          <span>{t('undo')}</span>
+        </button>
+        <button className="tb-btn" onClick={undo.redo} disabled={!undo.canRedo} title={undo.canRedo ? `${t('redo')}: ${undo.canRedo} (⌘⇧Z)` : t('nothingToRedo')}>
+          <Icon name="redo" />
+          <span>{t('redo')}</span>
+        </button>
+        <div className="tb-sep" />
         <button className="tb-btn" onClick={() => a.fetch()} title="git fetch --all --prune">
           <Icon name="fetch" />
           <span>Fetch</span>

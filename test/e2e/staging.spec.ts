@@ -75,3 +75,31 @@ test('amend prefills the previous message and rewrites HEAD', async ({ app, repo
   await page.getByRole('button', { name: 'Amend' }).click()
   await expect.poll(() => repo.sh('log', '--format=%s').trim()).toBe('Initial commit (amended)')
 })
+
+test('undo a commit from the toolbar and redo it with the keyboard', async ({ app, repo }) => {
+  const { page } = app
+  repo.write('f.txt', twenty + 'undo me\n')
+  await page.locator('.g-row.wip').click()
+  await page.locator('.panel-section-title', { hasText: /^Unstaged/ }).getByRole('button', { name: 'Stage all' }).click()
+  await page.getByPlaceholder('Summary (required)').fill('Will be undone')
+  await page.getByRole('button', { name: 'Commit 1 files' }).click()
+  await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Will be undone')
+  await page.locator('.tb-btn', { hasText: 'Undo' }).click()
+  await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Initial commit')
+  expect(repo.sh('diff', '--cached', '--name-only').trim()).toBe('f.txt') // changes kept, staged
+  await page.locator('.graph').focus()
+  await page.keyboard.press('Meta+Shift+Z')
+  await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Will be undone')
+})
+
+test('a discarded file comes back with undo', async ({ app, repo }) => {
+  const { page } = app
+  repo.write('f.txt', twenty + 'precious\n')
+  await page.locator('.g-row.wip').click()
+  await page.locator('.file-row', { hasText: 'f.txt' }).hover()
+  await page.locator('.file-row', { hasText: 'f.txt' }).locator('.icon-btn').first().click()
+  await page.getByRole('button', { name: 'Yes' }).click()
+  await expect.poll(() => readFileSync(join(repo.dir, 'f.txt'), 'utf8')).toBe(twenty)
+  await page.locator('.tb-btn', { hasText: 'Undo' }).click()
+  await expect.poll(() => readFileSync(join(repo.dir, 'f.txt'), 'utf8')).toBe(twenty + 'precious\n')
+})

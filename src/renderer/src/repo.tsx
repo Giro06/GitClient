@@ -23,6 +23,8 @@ export interface RepoCtx {
   busy: string | null
   run(label: string, args: string[], opts?: { input?: string; quiet?: boolean }): Promise<GitResult>
   reportError(label: string, raw: string): void
+  discard(label: string, untracked: string[], fn: () => Promise<void>): Promise<void>
+  undo: { undo(): Promise<void>; redo(): Promise<void>; canUndo: string | null; canRedo: string | null }
 }
 
 export const RepoContext = createContext<RepoCtx>(null as unknown as RepoCtx)
@@ -206,15 +208,20 @@ export function useActions() {
   }
 
   const discardFile = async (path: string, untracked: boolean): Promise<void> => {
-    if (!(await ui.confirm(t('discardFileQ', { path }), t('cannotUndo'), true))) return
-    if (untracked) await run('Discard', ['clean', '-f', '--', path])
-    else await run('Discard', ['restore', '--worktree', '--', path])
+    if (!(await ui.confirm(t('discardFileQ', { path }), t('undoHint'), true))) return
+    await r.discard(`Discard ${path}`, untracked ? [path] : [], async () => {
+      if (untracked) await run('Discard', ['clean', '-f', '--', path], { quiet: true })
+      else await run('Discard', ['restore', '--worktree', '--', path], { quiet: true })
+    })
   }
 
   const discardAll = async (): Promise<void> => {
-    if (!(await ui.confirm(t('discardAllQ'), t('discardAllMsg'), true))) return
-    await run('Discard all', ['reset', '--hard', '-q'], { quiet: true })
-    await run('Discard all', ['clean', '-fd'])
+    if (!(await ui.confirm(t('discardAllQ'), t('undoHint'), true))) return
+    const untracked = snap.status.unstaged.filter((f) => f.state === '?').map((f) => f.path)
+    await r.discard('Discard all', untracked, async () => {
+      await run('Discard all', ['reset', '--hard', '-q'], { quiet: true })
+      await run('Discard all', ['clean', '-fd'], { quiet: true })
+    })
   }
 
   const askClaudeCommit = (hash: string): void =>

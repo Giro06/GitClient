@@ -290,6 +290,14 @@ const en = {
 
   ghostBranchTip: '{name} — merged, branch ref deleted (name taken from the merge commit)',
 
+  undo: 'Undo',
+  redo: 'Redo',
+  undone: 'Undone: {label}',
+  redone: 'Redone: {label}',
+  nothingToUndo: 'Nothing to undo',
+  nothingToRedo: 'Nothing to redo',
+  undoHint: 'You can bring it back with Undo (⌘Z).',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -574,6 +582,14 @@ const tr: Record<Key, string> = {
   cloneAlreadyThere: 'Zaten {path} içinde klonlu — açıldı',
 
   ghostBranchTip: "{name} — merge edilmiş, branch silinmiş (isim merge commit'inden)",
+
+  undo: 'Geri al',
+  redo: 'Yinele',
+  undone: 'Geri alındı: {label}',
+  redone: 'Yinelendi: {label}',
+  nothingToUndo: 'Geri alınacak bir şey yok',
+  nothingToRedo: 'Yinelenecek bir şey yok',
+  undoHint: 'Geri al (⌘Z) ile geri getirebilirsin.',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

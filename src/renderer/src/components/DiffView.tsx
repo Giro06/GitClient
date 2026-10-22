@@ -9,7 +9,7 @@ import { Icon } from './Icon'
 import { t } from '../i18n'
 
 export function DiffView() {
-  const { repo, diff: src, openDiff, refresh, snap } = useRepo()
+  const { repo, diff: src, openDiff, refresh, snap, discard } = useRepo()
   const ui = useUi()
   const [text, setText] = useState<string | null>(null)
   // Selected lines per hunk, for partial staging.
@@ -33,11 +33,15 @@ export function DiffView() {
 
   const apply = async (hunk: number, lines: Set<number> | null, action: 'stage' | 'unstage' | 'discard'): Promise<void> => {
     if (!fd) return
-    if (action === 'discard' && !(await ui.confirm(lines ? t('discardLinesQ') : t('discardHunkQ'), t('cannotUndo'), true))) return
+    if (action === 'discard' && !(await ui.confirm(lines ? t('discardLinesQ') : t('discardHunkQ'), t('undoHint'), true))) return
     const forward = action === 'stage'
     const patch = buildPatch(fd, hunk, lines, forward)
-    const r = await api.applyPatch(repo, patch, { cached: action !== 'discard', reverse: !forward })
-    if (!r.ok) ui.toast(t('patchFailed', { err: r.err.trim() }), 'error')
+    const doApply = async (): Promise<void> => {
+      const r = await api.applyPatch(repo, patch, { cached: action !== 'discard', reverse: !forward })
+      if (!r.ok) ui.toast(t('patchFailed', { err: r.err.trim() }), 'error')
+    }
+    if (action === 'discard') await discard(`Discard hunk in ${src!.path}`, [], doApply)
+    else await doApply()
     setSel(null)
     await refresh()
   }

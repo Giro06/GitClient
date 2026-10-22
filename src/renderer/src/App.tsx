@@ -14,6 +14,7 @@ import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
 import { explainGitError } from './gitErrors'
+import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
 import { t } from './i18n'
 import { RepoContext, Selection } from './repo'
 import { ToastAction, UiProvider, useUi } from './ui'
@@ -187,11 +188,29 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const snapRef = useRef<RepoSnapshot | null>(null)
   snapRef.current = snap
 
+  // Undo / redo stacks for this repo (in memory; a fresh session starts empty).
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
+  const gitFn = useCallback((args: string[], input?: string) => api.git(repo, args, input), [repo])
+  const pushUndo = (e: UndoEntry): void => {
+    setUndoStack((s) => [...s.slice(-49), e])
+    setRedoStack([])
+  }
+
   const run = useCallback(
     async (label: string, args: string[], opts?: { input?: string; quiet?: boolean }) => {
       setBusy(label)
       try {
+        const kind = undoKindFor(args)
+        const before = kind ? await captureState(gitFn) : null
         const r = await api.git(repo, args, opts?.input)
+        if (before && kind) {
+          const after = await captureState(gitFn)
+          if (!sameState(before, after)) {
+            const msg = kind === 'commit' && opts?.input ? `: ${opts.input.split('\n')[0].slice(0, 50)}` : ''
+            pushUndo({ label: label + msg, kind, before, after })
+          }
+        }
         if (!r.ok && !opts?.quiet) reportError(label, (r.err || r.out).trim())
         else if (r.ok && !opts?.quiet && /^(Push|Pull|Fetch|Force push)/.test(label)) ui.toast(t('opDone', { label }), 'success')
         return r
@@ -202,6 +221,59 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     },
     [repo, refresh, ui]
   )
+
+  /** Run a destructive discard with a backup of the uncommitted work, so Undo can bring it back. */
+  const discard = async (label: string, untracked: string[], fn: () => Promise<void>): Promise<void> => {
+    const before = await captureState(gitFn)
+    const backup = await backupBeforeDiscard(gitFn, (p) => api.readFile(repo, p), untracked)
+    await fn()
+    pushUndo({ label, kind: 'discard', before, after: before, backup })
+    await refresh()
+  }
+
+  const undo = async (): Promise<void> => {
+    const e = undoStack[undoStack.length - 1]
+    if (!e) return
+    setBusy(t('undo'))
+    const r = e.kind === 'discard' ? await restoreDiscard(gitFn, (p, c) => api.writeFile(repo, p, c), e.backup!) : await restoreState(gitFn, e.before, e.kind === 'commit')
+    setBusy(null)
+    if (r.ok) {
+      setUndoStack((s) => s.slice(0, -1))
+      if (e.kind !== 'discard') setRedoStack((s) => [...s, e])
+      ui.toast(t('undone', { label: e.label }), 'success')
+    } else reportError(t('undo'), (r.err || r.out).trim())
+    await refresh()
+  }
+
+  const redo = async (): Promise<void> => {
+    const e = redoStack[redoStack.length - 1]
+    if (!e) return
+    setBusy(t('redo'))
+    const r = await restoreState(gitFn, e.after, e.kind === 'commit')
+    setBusy(null)
+    if (r.ok) {
+      setRedoStack((s) => s.slice(0, -1))
+      setUndoStack((s) => [...s, e])
+      ui.toast(t('redone', { label: e.label }), 'success')
+    } else reportError(t('redo'), (r.err || r.out).trim())
+    await refresh()
+  }
+
+  // ⌘Z / ⌘⇧Z (Ctrl on Windows) when not typing in a field.
+  useEffect(() => {
+    if (!active) return
+    const key = (e: KeyboardEvent): void => {
+      const el = document.activeElement as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.closest('.xterm'))) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
 
   /** Friendly message + one-click fix for common git failures; raw stderr stays visible underneath. */
   const reportError = (label: string, raw: string): void => {
@@ -263,7 +335,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   }
 
   return (
-    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, refresh, busy, run, reportError }}>
+    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, refresh, busy, run, reportError, discard, undo: { undo, redo, canUndo: undoStack.at(-1)?.label ?? null, canRedo: redoStack.at(-1)?.label ?? null } }}>
       <div className="app">
         <Toolbar onClose={onClose} onSwitch={onOpenRepo} termOpen={termOpen} toggleTerm={() => setTermOpen((o) => !o)} />
         <div className="main">
