@@ -6,6 +6,7 @@ import { CommitPanel } from './components/CommitPanel'
 import { ComparePanel, MultiPanel } from './components/MultiPanel'
 import { Palette } from './components/Palette'
 import { RebasePanel } from './components/RebasePanel'
+import { Incoming, IncomingBanner } from './components/IncomingBanner'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { DiffView } from './components/DiffView'
 import { FileView } from './components/FileView'
@@ -235,6 +236,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     setPref('layout', l)
   }
   const [rebasePlan, setRebasePlan] = useState<RebasePlan | null>(null)
+  const [incoming, setIncoming] = useState<Incoming | null>(null)
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const loadSeq = useRef(0)
@@ -249,14 +251,17 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     if (snapRef.current) refresh()
   }, [filter]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refresh = useCallback(async () => {
+  /** Reload the snapshot; also returns it, since state (and snapRef) only update on the next render. */
+  const refresh = useCallback(async (): Promise<RepoSnapshot | null> => {
     const seq = ++loadSeq.current
     try {
       const s = await api.snapshot(repo, filterRef.current)
       if (seq === loadSeq.current) setSnap(s)
+      return s
     } catch (e) {
       ui.toast(t('repoReadFailed', { e: String(e) }), 'error')
       onLost()
+      return null
     }
   }, [repo, ui]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -425,6 +430,38 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const selectionRef = useRef(selection)
   selectionRef.current = selection
 
+  // Background fetch (GitKraken's autofetch) for the visible tab; announces new upstream commits.
+  const lastFetch = useRef(0)
+  const autoFetch = async (): Promise<void> => {
+    const s = snapRef.current
+    if (!s || !s.remotes.length || busyRef.current) return
+    lastFetch.current = Date.now()
+    const before = s.status.behind
+    const res = await api.git(repo, ['fetch', '--all', '--prune', '--quiet'])
+    if (!res.ok) return // offline / not signed in: stay quiet, the manual Fetch shows the error
+    const after = (await refresh())?.status
+    if (after?.upstream && after.behind > before) {
+      const authors = (await api.git(repo, ['log', '--format=%an', `HEAD..${after.upstream}`])).out.split('\n').filter(Boolean)
+      setIncoming({ upstream: after.upstream, count: after.behind, authors: [...new Set(authors)] })
+    }
+  }
+  useEffect(() => {
+    if (!active) return
+    const minutes = getPref<number>('autoFetchMinutes', 5)
+    const every = Number(window.api.prefs.all().autoFetchMs) || minutes * 60_000
+    if (!every) return
+    // catch up right away when coming back to a tab that has not fetched for a while
+    if (Date.now() - lastFetch.current > every) setTimeout(autoFetch, 1500)
+    const id = setInterval(autoFetch, every)
+    return () => clearInterval(id)
+  }, [active, repo]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the banner goes away once the commits are pulled in
+  useEffect(() => {
+    if (incoming && snap && !snap.status.behind) setIncoming(null)
+  }, [snap, incoming])
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+
   /** Friendly message + one-click fix for common git failures; raw stderr stays visible underneath. */
   const reportError = (label: string, raw: string): void => {
     const ex = explainGitError(raw)
@@ -531,6 +568,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         <div className="main">
           {layout.sidebar && <Sidebar />}
           <div className="center">
+            {incoming && !rebasePlan && !mergeFile && <IncomingBanner incoming={incoming} onClose={() => setIncoming(null)} />}
             <div className="center-top">
               {rebasePlan ? (
                 <RebasePanel key={`${rebasePlan.onto}:${rebasePlan.branch}`} />

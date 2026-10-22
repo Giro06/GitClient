@@ -558,3 +558,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .next-step.warn:hover:not(:disabled) { background: #f6d757 !important; }
 .next-step:active:not(:disabled) { transform: translateY(1px); }
 .next-step:disabled { opacity: 1; cursor: default; }
+
+/* ---------- incoming commits banner ---------- */
+.incoming { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: linear-gradient(90deg, #2f7cf622, #2f7cf60a); border-bottom: 1px solid #2f7cf655; color: #b8d3ff; font-size: 12.5px; flex: none; animation: hub-in 0.18s ease-out; }
+.incoming-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }

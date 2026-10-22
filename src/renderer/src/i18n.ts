@@ -467,6 +467,14 @@ const en = {
   ns_detached: 'Create a branch',
   ns_upToDate: 'Up to date',
 
+  incomingText: '{n} new commits on {upstream}',
+  incomingText_one: '1 new commit on {upstream}',
+  incomingShow: 'Show',
+  incomingSummary: 'Summarize',
+  autoFetch: 'Auto-fetch',
+  autoFetchOff: 'Off',
+  autoFetchEvery: 'Every {n} min',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -925,6 +933,14 @@ const tr: Record<Key, string> = {
   ns_openPr: 'Pull request aç',
   ns_detached: 'Branch oluştur',
   ns_upToDate: 'Güncel',
+
+  incomingText: "{upstream} üzerinde {n} yeni commit",
+  incomingText_one: '{upstream} üzerinde 1 yeni commit',
+  incomingShow: 'Göster',
+  incomingSummary: 'Özetle',
+  autoFetch: 'Otomatik fetch',
+  autoFetchOff: 'Kapalı',
+  autoFetchEvery: 'Her {n} dakikada',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

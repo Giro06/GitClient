@@ -44,7 +44,7 @@ export interface RepoCtx {
   openMerge(path: string | null): void
   fileView: FileViewState | null
   openFile(path: string | null, tab?: 'history' | 'blame', rev?: string): void
-  refresh(): Promise<void>
+  refresh(): Promise<unknown>
   busy: string | null
   run(label: string, args: string[], opts?: { input?: string; quiet?: boolean }): Promise<GitResult>
   track(label: string, fn: () => Promise<GitResult>): Promise<GitResult>

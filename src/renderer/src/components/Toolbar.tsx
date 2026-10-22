@@ -7,6 +7,7 @@ import { Icon } from './Icon'
 import { CloneGitHub } from './CloneGitHub'
 import { IdentityChip } from './Profiles'
 import { NextStepButton } from './NextStepButton'
+import { getPref, setPref } from '../prefs'
 import { t } from '../i18n'
 
 interface Props {
@@ -82,7 +83,21 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           <span>{t('redo')}</span>
         </button>
         <div className="tb-sep" />
-        <button className="tb-btn" onClick={() => a.fetch()} title={t('tipFetch')}>
+        <button
+          className="tb-btn"
+          onClick={() => a.fetch()}
+          title={t('tipFetch')}
+          onContextMenu={(e) => {
+            const cur = getPref<number>('autoFetchMinutes', 5)
+            ui.menu(e, [
+              { label: t('autoFetch'), disabled: true },
+              ...[0, 1, 5, 15, 30].map((n) => ({
+                label: `${cur === n ? '✓ ' : '   '}${n ? t('autoFetchEvery', { n }) : t('autoFetchOff')}`,
+                onClick: () => setPref('autoFetchMinutes', n)
+              }))
+            ])
+          }}
+        >
           <Icon name="fetch" />
           <span>Fetch</span>
         </button>
