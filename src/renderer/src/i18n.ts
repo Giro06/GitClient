@@ -275,6 +275,19 @@ const en = {
   errWrongAccount: 'This repo is visible to @{login}, not to the account this repo uses.',
   useAccount: 'Use @{login} here',
 
+  // clone from github
+  cloneFromGitHub: 'Clone from GitHub',
+  cloneNeedAccount: 'Sign in with a GitHub account to see its repositories.',
+  cloneNotSignedIn: '@{login} has no stored sign-in on this computer. Sign in again.',
+  cloneSearchPh: 'Search repositories',
+  cloneAll: 'All',
+  cloneOrgRestricted: '{org} hides its repos from GitClient until an owner approves it. Click to request access.',
+  cloneNoMatch: 'No repositories match.',
+  cloneNoDir: 'No folder chosen yet',
+  cloneChangeDir: 'Change folder…',
+  cloneDone: 'Cloned {name}',
+  cloneAlreadyThere: 'Already cloned at {path} — opened it',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -545,6 +558,18 @@ const tr: Record<Key, string> = {
   authorizeSso: "SSO'yu yetkilendir",
   errWrongAccount: 'Bu repoyu bu repoda kullanılan hesap değil, @{login} görebiliyor.',
   useAccount: 'Burada @{login} kullan',
+
+  cloneFromGitHub: "GitHub'dan klonla",
+  cloneNeedAccount: 'Repolarını görmek için bir GitHub hesabıyla giriş yap.',
+  cloneNotSignedIn: '@{login} için bu bilgisayarda kayıtlı giriş yok. Tekrar giriş yap.',
+  cloneSearchPh: 'Repo ara',
+  cloneAll: 'Tümü',
+  cloneOrgRestricted: '{org} bir owner onaylayana kadar repolarını GitClient\'ten gizliyor. Erişim istemek için tıkla.',
+  cloneNoMatch: 'Eşleşen repo yok.',
+  cloneNoDir: 'Henüz klasör seçilmedi',
+  cloneChangeDir: 'Klasörü değiştir…',
+  cloneDone: '{name} klonlandı',
+  cloneAlreadyThere: 'Zaten {path} içinde klonlu — açıldı',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

@@ -28,6 +28,9 @@ export type RepoAccess =
   | { kind: 'no-access' }
   | { kind: 'unknown' }
 
+// Overridable so E2E tests can point the app at a local fake GitHub.
+const API = process.env.GITCLIENT_GITHUB_API || 'https://api.github.com'
+
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' }
 export const SCOPES = 'repo read:user user:email workflow'
 
@@ -80,12 +83,12 @@ export async function pollForToken(
 
 export async function fetchUser(token: string, f: Fetch = fetch): Promise<GitHubUser> {
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` }
-  const u = (await (await f('https://api.github.com/user', { headers })).json()) as Record<string, unknown>
+  const u = (await (await f(`${API}/user`, { headers })).json()) as Record<string, unknown>
   if (!u.login) throw new Error(String(u.message ?? 'GitHub user lookup failed'))
   let email = u.email ? String(u.email) : ''
   if (!email) {
     try {
-      const emails = (await (await f('https://api.github.com/user/emails', { headers })).json()) as { email: string; primary: boolean }[]
+      const emails = (await (await f(`${API}/user/emails`, { headers })).json()) as { email: string; primary: boolean }[]
       email = emails.find((e) => e.primary)?.email ?? emails[0]?.email ?? ''
     } catch {
       /* scope missing: fall through */
@@ -98,7 +101,7 @@ export async function fetchUser(token: string, f: Fetch = fetch): Promise<GitHub
 
 export async function fetchOrgs(token: string, f: Fetch = fetch): Promise<string[]> {
   try {
-    const r = await f('https://api.github.com/user/orgs?per_page=100', { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    const r = await f(`${API}/user/orgs?per_page=100`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
     const list = (await r.json()) as { login: string }[]
     return Array.isArray(list) ? list.map((o) => o.login.toLowerCase()) : []
   } catch {
@@ -115,7 +118,7 @@ export function parseGitHubRemote(url: string): { owner: string; repo: string } 
 /** Ask the API why a token cannot see a repo; git itself only ever says "Repository not found". */
 export async function diagnoseRepoAccess(token: string, owner: string, repo: string, f: Fetch = fetch): Promise<RepoAccess> {
   try {
-    const r = await f(`https://api.github.com/repos/${owner}/${repo}`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    const r = await f(`${API}/repos/${owner}/${repo}`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
     if (r.ok) return { kind: 'ok' }
     const sso = r.headers?.get?.('x-github-sso')
     if (sso && /required/.test(sso)) return { kind: 'sso-required', url: /url=(\S+)/.exec(sso)?.[1] ?? 'https://github.com/settings/connections/applications' }
@@ -152,4 +155,45 @@ export async function removeCredential(cwd: string, login: string): Promise<void
 export async function hasCredential(cwd: string, login: string): Promise<boolean> {
   const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login))
   return r.ok && /password=/.test(r.out)
+}
+
+export interface RemoteRepo {
+  fullName: string
+  owner: string
+  name: string
+  private: boolean
+  fork: boolean
+  archived: boolean
+  description: string
+  pushedAt: string
+  cloneUrl: string
+  sshUrl: string
+}
+
+/** Every repo the account can reach (own, collaborator, org member), most recently pushed first. */
+export async function listRepos(token: string, f: Fetch = fetch, maxPages = 10): Promise<RemoteRepo[]> {
+  const out: RemoteRepo[] = []
+  let url: string | null = `${API}/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member`
+  for (let page = 0; url && page < maxPages; page++) {
+    const r: Response = await f(url, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    if (!r.ok) throw new Error(`GitHub ${r.status}`)
+    const list = (await r.json()) as Record<string, unknown>[]
+    for (const x of list) {
+      const owner = (x.owner as { login: string }).login
+      out.push({
+        fullName: String(x.full_name),
+        owner,
+        name: String(x.name),
+        private: !!x.private,
+        fork: !!x.fork,
+        archived: !!x.archived,
+        description: String(x.description ?? ''),
+        pushedAt: String(x.pushed_at ?? ''),
+        cloneUrl: String(x.clone_url),
+        sshUrl: String(x.ssh_url)
+      })
+    }
+    url = /<([^>]+)>;\s*rel="next"/.exec(r.headers?.get?.('link') ?? '')?.[1] ?? null
+  }
+  return out
 }

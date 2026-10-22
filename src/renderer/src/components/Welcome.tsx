@@ -3,6 +3,7 @@ import { api } from '../api'
 import { PromptField, useUi } from '../ui'
 import { t } from '../i18n'
 import { applyProfileCommands, matchProfile } from '../profiles'
+import { CloneGitHub } from './CloneGitHub'
 import { applyProfile, useProfiles } from './Profiles'
 
 export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
@@ -10,6 +11,7 @@ export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
   const [recent, setRecent] = useState<string[]>([])
   const [cloning, setCloning] = useState(false)
   const [profiles] = useProfiles()
+  const [ghClone, setGhClone] = useState(false)
   useEffect(() => {
     api.recentRepos().then(setRecent)
   }, [])
@@ -72,6 +74,7 @@ export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
         </div>
         <div className="welcome-actions">
           <button className="primary" onClick={open}>{t('openRepo')}</button>
+          <button className="gh-btn" onClick={() => setGhClone(true)}>{t('cloneFromGitHub')}</button>
           <button onClick={clone} disabled={cloning}>{cloning ? t('cloning') : t('clone')}</button>
           <button onClick={init}>{t('initRepo')}</button>
         </div>
@@ -97,6 +100,7 @@ export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
           </div>
         )}
       </div>
+      {ghClone && <CloneGitHub onOpen={onOpen} onClose={() => setGhClone(false)} />}
     </div>
   )
 }

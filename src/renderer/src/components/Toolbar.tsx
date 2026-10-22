@@ -4,6 +4,7 @@ import { sendToClaude } from '../bridge'
 import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
+import { CloneGitHub } from './CloneGitHub'
 import { IdentityChip } from './Profiles'
 import { t } from '../i18n'
 
@@ -20,6 +21,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
   const ui = useUi()
   const st = snap.status
   const [recent, setRecent] = useState<string[]>([])
+  const [ghClone, setGhClone] = useState(false)
   useEffect(() => {
     api.recentRepos().then(setRecent)
   }, [snap.path])
@@ -29,6 +31,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
     ui.menu({ clientX: r.left, clientY: r.bottom + 4 }, [
       ...recent.filter((p) => p !== snap.path).slice(0, 10).map((p) => ({ label: p.split(/[\\/]/).pop(), hint: p, onClick: () => onSwitch(p) })),
       { separator: true },
+      { label: t('cloneFromGitHub'), onClick: () => setGhClone(true) },
       { label: t('openOtherRepo'), onClick: async () => { const p = await api.openRepoDialog(); if (p) onSwitch(p) } },
       { label: t('closeRepo'), onClick: onClose }
     ])
@@ -127,6 +130,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
         </button>
       </div>
       <div className="tb-right">{busy && <span className="busy"><span className="spinner" />{busy}</span>}</div>
+      {ghClone && <CloneGitHub onOpen={onSwitch} onClose={() => setGhClone(false)} />}
     </div>
   )
 }

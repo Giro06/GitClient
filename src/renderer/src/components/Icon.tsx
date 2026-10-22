@@ -20,7 +20,8 @@ const PATHS: Record<string, string> = {
   search: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.5 10.5L14 14',
   file: 'M4 1.5h5.5L12.5 4.5V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5zM9.5 1.5v3h3',
   head: 'M3 8.5l3 3 7-7',
-  warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01'
+  warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01',
+  lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5'
 }
 
 export function Icon({ name, size = 15 }: { name: string; size?: number }) {

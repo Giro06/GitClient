@@ -70,6 +70,19 @@ export interface GitHubAccount {
   orgs: string[]
 }
 
+export interface RemoteRepo {
+  fullName: string
+  owner: string
+  name: string
+  private: boolean
+  fork: boolean
+  archived: boolean
+  description: string
+  pushedAt: string
+  cloneUrl: string
+  sshUrl: string
+}
+
 /** Why the repo's GitHub remote is not reachable, as far as the signed-in accounts can tell. */
 export type AccessDiagnosis =
   | { kind: 'oauth-restricted'; org: string; login: string; url: string }
@@ -148,7 +161,7 @@ export interface Api {
   git(repo: string, args: string[], input?: string): Promise<GitResult>
   applyPatch(repo: string, patch: string, opts: { cached: boolean; reverse: boolean }): Promise<GitResult>
   /** configArgs: extra `-c key=value` pairs (account credentials) used for the clone itself. */
-  clone(url: string, dir: string, configArgs?: string[]): Promise<GitResult & { path?: string }>
+  clone(url: string, dir: string, configArgs?: string[]): Promise<GitResult & { path?: string; existed?: boolean }>
   init(dir: string): Promise<GitResult>
   appendIgnore(repo: string, pattern: string): Promise<void>
   watch(repo: string): void
@@ -169,6 +182,8 @@ export interface Api {
     logout(login: string): Promise<void>
     hasCredential(login: string): Promise<boolean>
     diagnose(repo: string): Promise<AccessDiagnosis>
+    /** Repos visible to a signed-in login, plus the orgs it belongs to. */
+    repos(login: string): Promise<{ ok: true; repos: RemoteRepo[]; orgs: string[] } | { ok: false; error: string }>
   }
   claudeCommitMessage(repo: string): Promise<GitResult>
   /** Headless `claude -p <prompt>` in the repo with `input` on stdin. */

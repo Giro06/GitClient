@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { credentialInput, diagnoseRepoAccess, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
+import { credentialInput, diagnoseRepoAccess, listRepos, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
 
 /** Fake fetch answering from a queue of [urlPart, body, status?]. */
 function fakeFetch(queue: [string, unknown, number?, Record<string, string>?][]): typeof fetch & { calls: string[] } {
@@ -62,6 +62,27 @@ describe('github device flow', () => {
       ['/user/orgs', []]
     ])
     expect((await fetchUser('t', none)).email).toBe('7+octo@users.noreply.github.com')
+  })
+})
+
+describe('github repo listing', () => {
+  const repo = (owner: string, name: string, extra = {}) => ({
+    full_name: `${owner}/${name}`, name, owner: { login: owner }, private: false, fork: false, archived: false,
+    description: null, pushed_at: '2026-10-01T00:00:00Z', clone_url: `https://github.com/${owner}/${name}.git`, ssh_url: `git@github.com:${owner}/${name}.git`, ...extra
+  })
+  it('follows Link pagination and maps fields', async () => {
+    const f = fakeFetch([
+      ['/user/repos?per_page=100', [repo('octo', 'a', { private: true })], 200, { link: '<https://api.github.com/user/repos?page=2>; rel="next", <https://api.github.com/user/repos?page=2>; rel="last"' }],
+      ['/user/repos?page=2', [repo('acme', 'b', { fork: true, description: 'tool' })]]
+    ])
+    const list = await listRepos('t', f)
+    expect(list.map((r) => r.fullName)).toEqual(['octo/a', 'acme/b'])
+    expect(list[0]).toMatchObject({ owner: 'octo', private: true, description: '', cloneUrl: 'https://github.com/octo/a.git' })
+    expect(list[1]).toMatchObject({ fork: true, description: 'tool' })
+  })
+
+  it('fails loudly on API errors', async () => {
+    await expect(listRepos('t', fakeFetch([['/user/repos', { message: 'Bad credentials' }, 401]]))).rejects.toThrow('GitHub 401')
   })
 })
 

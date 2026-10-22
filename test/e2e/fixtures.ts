@@ -39,8 +39,13 @@ fi
   return bin
 }
 
-export async function launch(repoDir: string, extraEnv: Record<string, string> = {}): Promise<App & { userData: string; close(): Promise<void> }> {
+export async function launch(
+  repoDir: string,
+  extraEnv: Record<string, string> = {},
+  prepare?: (userData: string) => void
+): Promise<App & { userData: string; close(): Promise<void> }> {
   const userData = mkdtempSync(join(tmpdir(), 'gitclient-e2e-ud-'))
+  prepare?.(userData)
   const electron = await _electron.launch({
     args: [resolve(__dirname, '../..'), '--lang=en-US'],
     env: {

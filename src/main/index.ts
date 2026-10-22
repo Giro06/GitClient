@@ -5,7 +5,7 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffSource, GitResult, Profile, Settings } from '../shared/types'
-import { diagnoseRepoAccess, fetchUser, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
+import { diagnoseRepoAccess, fetchOrgs, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
 import { applyPatch, commitDetail, diff, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
 
 // GUI apps on macOS start with a minimal PATH; borrow the login shell's so git/claude/brew tools resolve.
@@ -229,6 +229,16 @@ function registerIpc(): void {
     }
   })
   ipcMain.on('github-cancel', () => (loginCancelled = true))
+  ipcMain.handle('github-repos', async (_e, login: string) => {
+    const token = await getToken(app.getPath('home'), login)
+    if (!token) return { ok: false, error: 'not-signed-in' }
+    try {
+      const [repos, orgs] = await Promise.all([listRepos(token), fetchOrgs(token)])
+      return { ok: true, repos, orgs }
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) }
+    }
+  })
   ipcMain.handle('github-diagnose', async (_e, repo: string): Promise<AccessDiagnosis> => {
     const remotes = (await git(repo, ['remote'])).out.split('\n').filter(Boolean)
     const remote = remotes.includes('origin') ? 'origin' : remotes[0]
@@ -269,9 +279,17 @@ function registerIpc(): void {
   ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))
   ipcMain.handle('clone', async (_e, url: string, dir: string, configArgs: string[] = []) => {
     const name = basename(url.replace(/\/+$/, '').replace(/\.git$/, ''))
+    const path = join(dir, name)
+    // Already cloned there: just open it instead of failing.
+    if (existsSync(path) && (await isRepo(path))) {
+      const urls = (await git(path, ['remote', '-v'])).out
+      if (urls.includes(url)) {
+        touchRecent(path)
+        return { ok: true, out: '', err: '', path, existed: true }
+      }
+    }
     const cfg = configArgs.flatMap((kv) => ['-c', kv])
     const r = await git(dir, [...cfg, 'clone', '--progress', url, name])
-    const path = join(dir, name)
     if (r.ok) touchRecent(path)
     return { ...r, path: r.ok ? path : undefined }
   })
