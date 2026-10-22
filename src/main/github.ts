@@ -109,11 +109,7 @@ export async function fetchOrgs(token: string, f: Fetch = fetch): Promise<string
   }
 }
 
-/** owner/repo of a github.com remote (https or ssh), else null. */
-export function parseGitHubRemote(url: string): { owner: string; repo: string } | null {
-  const m = /github\.com[:/]+([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim())
-  return m ? { owner: m[1], repo: m[2] } : null
-}
+export { parseGitHubRemote } from '../shared/github-url'
 
 /** Ask the API why a token cannot see a repo; git itself only ever says "Repository not found". */
 export async function diagnoseRepoAccess(token: string, owner: string, repo: string, f: Fetch = fetch): Promise<RepoAccess> {

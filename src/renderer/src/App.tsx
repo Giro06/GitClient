@@ -19,6 +19,7 @@ import { RepoHub } from './components/RepoHub'
 import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
+import { parseGitHubRemote } from '../../shared/github-url'
 import { explainGitError } from './gitErrors'
 import { getPref, setPref } from './prefs'
 import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
@@ -517,7 +518,12 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         rebasePlan,
         openRebase: setRebasePlan,
         layout,
-        setLayout
+        setLayout,
+        openPrForBranch: false,
+        openPrDialog: (branch: string) => {
+          const gh = snap.identity.remoteUrl ? parseGitHubRemote(snap.identity.remoteUrl) : null
+          if (gh) window.open(`https://github.com/${gh.owner}/${gh.repo}/compare/${encodeURIComponent(branch)}?expand=1`)
+        }
       }}
     >
       <div className="app">

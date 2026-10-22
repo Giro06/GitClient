@@ -57,6 +57,9 @@ export interface RepoCtx {
   openRebase(p: RebasePlan | null): void
   layout: Layout
   setLayout(l: Layout): void
+  /** an open pull request exists for the checked-out branch */
+  openPrForBranch: boolean
+  openPrDialog(branch: string): void
 }
 
 export const RepoContext = createContext<RepoCtx>(null as unknown as RepoCtx)

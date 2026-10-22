@@ -102,7 +102,7 @@ export function WipPanel() {
             <button
               className="small-btn primary"
               disabled={st.conflicted.length > 0}
-              onClick={() => run('Continue', st.op === 'merge' ? ['commit', '--no-edit'] : [st.op!, '--continue'], {})}
+              onClick={() => run('Continue', st.op === 'merge' ? ['commit', '--no-edit'] : ['-c', 'core.editor=true', st.op!, '--continue'], {})}
             >
               Continue
             </button>

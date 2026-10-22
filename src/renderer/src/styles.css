@@ -547,3 +547,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .hub-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); }
 .welcome-card { width: min(720px, 92vw); }
 .welcome-hub { height: min(520px, 60vh); display: flex; flex-direction: column; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+
+/* ---------- next step ---------- */
+.next-step { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 7px; margin-left: 12px; padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 12.5px; border: none; white-space: nowrap; transition: transform 0.08s, filter 0.12s; }
+.next-step.go { background: linear-gradient(180deg, #3b8af8, #2f7cf6); color: #fff; box-shadow: 0 4px 14px #2f7cf640; }
+.next-step.warn { background: linear-gradient(180deg, #f6d757, #f2cc3d); color: #2a2205; box-shadow: 0 4px 14px #f2cc3d33; }
+.next-step.idle { background: var(--bg3); color: var(--fg3); font-weight: 600; }
+.next-step:hover:not(:disabled) { filter: brightness(1.1); background-image: none; }
+.next-step.go:hover:not(:disabled) { background: #4a8ff8 !important; }
+.next-step.warn:hover:not(:disabled) { background: #f6d757 !important; }
+.next-step:active:not(:disabled) { transform: translateY(1px); }
+.next-step:disabled { opacity: 1; cursor: default; }

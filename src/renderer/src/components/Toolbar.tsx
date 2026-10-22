@@ -6,6 +6,7 @@ import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { CloneGitHub } from './CloneGitHub'
 import { IdentityChip } from './Profiles'
+import { NextStepButton } from './NextStepButton'
 import { t } from '../i18n'
 
 interface Props {
@@ -152,7 +153,10 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           <span>Claude</span>
         </button>
       </div>
-      <div className="tb-right">{busy && <span className="busy"><span className="spinner" />{busy}</span>}</div>
+      <div className="tb-right">
+        {busy && <span className="busy"><span className="spinner" />{busy}</span>}
+        <NextStepButton />
+      </div>
       {ghClone && <CloneGitHub onOpen={onSwitch} onClose={() => setGhClone(false)} />}
     </div>
   )
