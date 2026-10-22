@@ -1,0 +1,265 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import type {
+  Commit,
+  CommitDetail,
+  DiffSource,
+  FileState,
+  GitResult,
+  Identity,
+  Ref,
+  RepoOp,
+  RepoSnapshot,
+  RepoStatus,
+  Stash,
+  StatusFile
+} from '../shared/types'
+
+const US = '\x1f' // field separator
+const RS = '\x1e' // record separator
+const LOG_LIMIT = 3000
+
+export function git(cwd: string, args: string[], input?: string): Promise<GitResult> {
+  return new Promise((resolve) => {
+    const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args], {
+      cwd,
+      // Never block on an interactive credential prompt; credential helpers still work.
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LANG: 'en_US.UTF-8' },
+      windowsHide: true
+    })
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    child.stdout.on('data', (d) => out.push(d))
+    child.stderr.on('data', (d) => err.push(d))
+    child.on('error', (e) => resolve({ ok: false, out: '', err: String(e) }))
+    child.on('close', (code) =>
+      resolve({ ok: code === 0, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') })
+    )
+    if (input !== undefined) child.stdin.end(input)
+    else child.stdin.end()
+  })
+}
+
+async function gitOut(cwd: string, args: string[]): Promise<string> {
+  const r = await git(cwd, args)
+  return r.ok ? r.out : ''
+}
+
+export async function isRepo(path: string): Promise<boolean> {
+  const r = await git(path, ['rev-parse', '--show-toplevel'])
+  return r.ok
+}
+
+export async function repoRoot(path: string): Promise<string> {
+  return (await gitOut(path, ['rev-parse', '--show-toplevel'])).trim() || path
+}
+
+async function log(repo: string, hasHead: boolean): Promise<Commit[]> {
+  const args = ['log', '--exclude=refs/stash', '--all', '--date-order', `-n${LOG_LIMIT}`, `--format=%H${US}%P${US}%an${US}%ae${US}%at${US}%s${RS}`]
+  // `--all` already includes HEAD; on an unborn branch with no refs log fails, so bail early.
+  if (!hasHead) {
+    const anyRef = (await gitOut(repo, ['for-each-ref', '--count=1'])).trim()
+    if (!anyRef) return []
+  }
+  const raw = await gitOut(repo, args)
+  const commits: Commit[] = []
+  for (const rec of raw.split(RS)) {
+    const line = rec.replace(/^\n/, '')
+    if (!line) continue
+    const [hash, parents, author, email, date, subject] = line.split(US)
+    commits.push({ hash, parents: parents ? parents.split(' ') : [], author, email, date: Number(date), subject })
+  }
+  return commits
+}
+
+async function refs(repo: string): Promise<Ref[]> {
+  const raw = await gitOut(repo, [
+    'for-each-ref',
+    `--format=%(refname)${US}%(objectname)${US}%(*objectname)${US}%(upstream:short)${US}%(upstream:track,nobracket)${US}%(HEAD)`,
+    'refs/heads',
+    'refs/remotes',
+    'refs/tags'
+  ])
+  const result: Ref[] = []
+  for (const line of raw.split('\n')) {
+    if (!line) continue
+    const [fullName, obj, peeled, upstream, track, head] = line.split(US)
+    let kind: Ref['kind']
+    let name: string
+    if (fullName.startsWith('refs/heads/')) {
+      kind = 'head'
+      name = fullName.slice(11)
+    } else if (fullName.startsWith('refs/remotes/')) {
+      kind = 'remote'
+      name = fullName.slice(13)
+      if (name.endsWith('/HEAD')) continue
+    } else {
+      kind = 'tag'
+      name = fullName.slice(10)
+    }
+    const ahead = /ahead (\d+)/.exec(track)?.[1]
+    const behind = /behind (\d+)/.exec(track)?.[1]
+    result.push({
+      name,
+      fullName,
+      kind,
+      hash: peeled || obj,
+      upstream: upstream || undefined,
+      ahead: ahead ? Number(ahead) : 0,
+      behind: behind ? Number(behind) : 0,
+      isCurrent: head === '*'
+    })
+  }
+  return result
+}
+
+async function stashes(repo: string): Promise<Stash[]> {
+  const raw = await gitOut(repo, ['stash', 'list', `--format=%H${US}%gd${US}%gs`])
+  return raw
+    .split('\n')
+    .filter(Boolean)
+    .map((line, index) => {
+      const [hash, ref, message] = line.split(US)
+      return { index, ref, hash, message }
+    })
+}
+
+function xyState(c: string): FileState {
+  return (c === '.' ? 'M' : c) as FileState
+}
+
+async function repoOp(repo: string): Promise<RepoOp> {
+  const gitDir = (await gitOut(repo, ['rev-parse', '--absolute-git-dir'])).trim()
+  if (!gitDir) return null
+  if (existsSync(join(gitDir, 'rebase-merge')) || existsSync(join(gitDir, 'rebase-apply'))) return 'rebase'
+  if (existsSync(join(gitDir, 'MERGE_HEAD'))) return 'merge'
+  if (existsSync(join(gitDir, 'CHERRY_PICK_HEAD'))) return 'cherry-pick'
+  if (existsSync(join(gitDir, 'REVERT_HEAD'))) return 'revert'
+  return null
+}
+
+export async function status(repo: string): Promise<RepoStatus> {
+  const raw = await gitOut(repo, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all'])
+  const st: RepoStatus = { branch: null, head: null, ahead: 0, behind: 0, staged: [], unstaged: [], conflicted: [], op: null }
+  const parts = raw.split('\0')
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (!p) continue
+    if (p.startsWith('# branch.oid ')) {
+      const oid = p.slice(13)
+      st.head = oid === '(initial)' ? null : oid
+    } else if (p.startsWith('# branch.head ')) {
+      const h = p.slice(14)
+      st.branch = h === '(detached)' ? null : h
+    } else if (p.startsWith('# branch.upstream ')) {
+      st.upstream = p.slice(18)
+    } else if (p.startsWith('# branch.ab ')) {
+      const m = /\+(\d+) -(\d+)/.exec(p)
+      if (m) {
+        st.ahead = Number(m[1])
+        st.behind = Number(m[2])
+      }
+    } else if (p[0] === '1' || p[0] === '2') {
+      // 1 XY sub mH mI mW hH hI path   |   2 XY sub mH mI mW hH hI Xscore path \0 origPath
+      const fields = p.split(' ')
+      const xy = fields[1]
+      const path = fields.slice(p[0] === '1' ? 8 : 9).join(' ')
+      const origPath = p[0] === '2' ? parts[++i] : undefined
+      if (xy[0] !== '.') st.staged.push({ path, origPath, state: xyState(xy[0]) })
+      if (xy[1] !== '.') st.unstaged.push({ path, state: xyState(xy[1]) })
+    } else if (p[0] === 'u') {
+      st.conflicted.push({ path: p.split(' ').slice(10).join(' '), state: 'U' })
+    } else if (p[0] === '?') {
+      st.unstaged.push({ path: p.slice(2), state: '?' })
+    }
+  }
+  st.op = await repoOp(repo)
+  return st
+}
+
+export async function identity(repo: string): Promise<Identity> {
+  const [name, email, profile, remotes] = await Promise.all([
+    gitOut(repo, ['config', 'user.name']),
+    gitOut(repo, ['config', 'user.email']),
+    gitOut(repo, ['config', '--local', 'gitclient.profile']),
+    gitOut(repo, ['remote'])
+  ])
+  const first = remotes.split('\n').find(Boolean)
+  const remoteUrl = first ? (await gitOut(repo, ['remote', 'get-url', first])).trim() : ''
+  return { name: name.trim(), email: email.trim(), profile: profile.trim() || null, remoteUrl: remoteUrl || null }
+}
+
+export async function snapshot(repo: string): Promise<RepoSnapshot> {
+  const st = await status(repo)
+  const [commits, refList, stashList, ident] = await Promise.all([log(repo, st.head !== null), refs(repo), stashes(repo), identity(repo)])
+  return { path: repo, name: basename(repo), commits, refs: refList, stashes: stashList, status: st, identity: ident }
+}
+
+function parseNameStatus(raw: string): StatusFile[] {
+  const parts = raw.split('\0').filter((s) => s !== '')
+  const files: StatusFile[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i]
+    const state = code[0] as FileState
+    if (state === 'R' || state === 'C') {
+      files.push({ origPath: parts[i + 1], path: parts[i + 2], state })
+      i += 2
+    } else {
+      files.push({ path: parts[i + 1], state })
+      i += 1
+    }
+  }
+  return files
+}
+
+export async function commitDetail(repo: string, hash: string): Promise<CommitDetail> {
+  const meta = await gitOut(repo, ['show', '-s', `--format=%P${US}%an${US}%ae${US}%at${US}%cn${US}%ct${US}%B`, hash])
+  const [parents, author, email, date, committer, commitDate, ...msg] = meta.split(US)
+  const parentList = parents ? parents.split(' ') : []
+  const files = parseNameStatus(
+    parentList.length
+      ? await gitOut(repo, ['diff', '-z', '--name-status', '-M', parentList[0], hash])
+      : await gitOut(repo, ['diff-tree', '--root', '-r', '-z', '--name-status', '-M', '--no-commit-id', hash])
+  )
+  return {
+    hash,
+    parents: parentList,
+    author,
+    email,
+    date: Number(date),
+    committer,
+    commitDate: Number(commitDate),
+    message: msg.join(US).trimEnd(),
+    files
+  }
+}
+
+export async function diff(repo: string, src: DiffSource): Promise<string> {
+  const common = ['--no-ext-diff', '-M']
+  if (src.kind === 'staged') return gitOut(repo, ['diff', '--cached', ...common, '--', src.path])
+  if (src.kind === 'unstaged') {
+    if (src.untracked) {
+      // --no-index exits 1 when files differ, so read output regardless of exit code.
+      const nullDev = process.platform === 'win32' ? 'NUL' : '/dev/null'
+      return (await git(repo, ['diff', '--no-index', ...common, '--', nullDev, src.path])).out
+    }
+    return gitOut(repo, ['diff', ...common, '--', src.path])
+  }
+  if (src.parent) return gitOut(repo, ['diff', ...common, src.parent, src.hash, '--', src.path])
+  return gitOut(repo, ['show', '--format=', ...common, src.hash, '--', src.path])
+}
+
+export function applyPatch(repo: string, patch: string, opts: { cached: boolean; reverse: boolean }): Promise<GitResult> {
+  const args = ['apply', '--whitespace=nowarn', '--recount']
+  if (opts.cached) args.push('--cached')
+  if (opts.reverse) args.push('-R')
+  args.push('-')
+  return git(repo, args, patch)
+}
+
+export async function stagedDiff(repo: string): Promise<string> {
+  return gitOut(repo, ['diff', '--cached', '--no-ext-diff', '--stat', '--patch'])
+}
+
+export type { StatusFile }

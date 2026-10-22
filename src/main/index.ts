@@ -1,0 +1,297 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { execFileSync, spawn } from 'node:child_process'
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, FSWatcher, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs'
+import { basename, join, relative, resolve, sep } from 'node:path'
+import * as pty from 'node-pty'
+import type { DiffSource, GitResult } from '../shared/types'
+import { applyPatch, commitDetail, diff, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
+
+// GUI apps on macOS start with a minimal PATH; borrow the login shell's so git/claude/brew tools resolve.
+if (process.platform === 'darwin') {
+  try {
+    const sh = process.env.SHELL || '/bin/zsh'
+    const p = execFileSync(sh, ['-ilc', 'printf %s "$PATH"'], { encoding: 'utf8', timeout: 5000 })
+    if (p) process.env.PATH = p
+  } catch {
+    /* keep default PATH */
+  }
+}
+
+let win: BrowserWindow | null = null
+let lang: 'en' | 'tr' = 'en'
+const MSG = {
+  en: { notRepo: (n: string) => `${n} is not a git repository.`, initQ: 'Initialize a new repository here?', cancel: 'Cancel', claudeFail: (m: string) => `Could not run claude: ${m}`, nothingStaged: 'Nothing staged.' },
+  tr: { notRepo: (n: string) => `${n} bir git reposu değil.`, initQ: 'Burada yeni bir repo başlatılsın mı?', cancel: 'İptal', claudeFail: (m: string) => `claude çalıştırılamadı: ${m}`, nothingStaged: 'Stage edilmiş değişiklik yok.' }
+}
+const msg = () => MSG[lang]
+
+// ---------- recent repos ----------
+const recentFile = (): string => join(app.getPath('userData'), 'recent.json')
+function loadRecent(): string[] {
+  try {
+    return JSON.parse(readFileSync(recentFile(), 'utf8'))
+  } catch {
+    return []
+  }
+}
+function saveRecent(list: string[]): void {
+  writeFileSync(recentFile(), JSON.stringify(list.slice(0, 20)))
+}
+function touchRecent(path: string): void {
+  saveRecent([path, ...loadRecent().filter((p) => p !== path)])
+}
+
+// ---------- repo watchers (one per open tab) ----------
+const watchers = new Map<string, { w: FSWatcher; timer: NodeJS.Timeout | null; refs: number }>()
+function watchRepo(repo: string): void {
+  const existing = watchers.get(repo)
+  if (existing) {
+    existing.refs++
+    return
+  }
+  const gitSeg = '.git' + sep
+  try {
+    const entry = { w: null as unknown as FSWatcher, timer: null as NodeJS.Timeout | null, refs: 1 }
+    entry.w = watch(repo, { recursive: true }, (_ev, file) => {
+      if (file) {
+        const f = file.toString()
+        // Inside .git only refs/HEAD/index changes matter; object writes and lock files are noise.
+        if (f === '.git' || f.startsWith(gitSeg)) {
+          const rest = f.slice(gitSeg.length)
+          if (!(rest === 'HEAD' || rest === 'index' || rest.startsWith('refs') || rest.endsWith('_HEAD') || rest === 'packed-refs'))
+            return
+        } else if (f.includes('node_modules')) return
+      }
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.timer = setTimeout(() => win?.webContents.send('repo-changed', repo), 250)
+    })
+    watchers.set(repo, entry)
+  } catch {
+    /* unwatchable path: manual refresh still works */
+  }
+}
+function unwatchRepo(repo: string): void {
+  const e = watchers.get(repo)
+  if (!e || --e.refs > 0) return
+  e.w.close()
+  watchers.delete(repo)
+}
+
+// ---------- terminals ----------
+const terms = new Map<string, pty.IPty>()
+// node-pty spawns via a prebuilt `spawn-helper`; when npm skips the package's install script it loses its
+// exec bit and every spawn fails with "posix_spawnp failed". Restore it once at startup.
+function ensureSpawnHelper(): void {
+  if (process.platform === 'win32') return
+  const root = join(require.resolve('node-pty/package.json'), '..').replace('app.asar', 'app.asar.unpacked')
+  for (const dir of [join(root, 'build', 'Release'), ...(existsSync(join(root, 'prebuilds')) ? readdirSync(join(root, 'prebuilds')).map((d) => join(root, 'prebuilds', d)) : [])]) {
+    const helper = join(dir, 'spawn-helper')
+    if (!existsSync(helper)) continue
+    try {
+      accessSync(helper, constants.X_OK)
+    } catch {
+      try {
+        chmodSync(helper, 0o755)
+      } catch {
+        /* read-only install: spawn will report the error */
+      }
+    }
+  }
+}
+
+function defaultShell(): { file: string; args: string[] } {
+  if (process.platform === 'win32') return { file: 'powershell.exe', args: ['-NoLogo'] }
+  return { file: process.env.SHELL || '/bin/zsh', args: ['-l'] }
+}
+
+// ---------- claude headless ----------
+function runClaude(cwd: string, prompt: string, input: string): Promise<GitResult> {
+  return new Promise((resolve) => {
+    const child = spawn('claude', ['-p', prompt], { cwd, shell: process.platform === 'win32', windowsHide: true })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => (out += d))
+    child.stderr.on('data', (d) => (err += d))
+    child.on('error', (e) => resolve({ ok: false, out: '', err: msg().claudeFail(e.message) }))
+    child.on('close', (code) => resolve({ ok: code === 0, out: out.trim(), err }))
+    child.stdin.end(input)
+  })
+}
+
+/** Resolve a repo-relative path, refusing anything that escapes the repo. */
+function insideRepo(repo: string, p: string): string {
+  const full = resolve(repo, p)
+  const rel = relative(repo, full)
+  if (!rel || rel.startsWith('..') || resolve(rel) === rel) throw new Error(`path outside repo: ${p}`)
+  return full
+}
+
+function registerIpc(): void {
+  ipcMain.handle('open-repo-dialog', async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    const p = r.filePaths[0]
+    if (!(await isRepo(p))) {
+      const choice = await dialog.showMessageBox(win!, {
+        type: 'question',
+        message: msg().notRepo(basename(p)),
+        detail: msg().initQ,
+        buttons: ['git init', msg().cancel],
+        defaultId: 0,
+        cancelId: 1
+      })
+      if (choice.response !== 0) return null
+      await git(p, ['init'])
+    }
+    const root = await repoRoot(p)
+    touchRecent(root)
+    return root
+  })
+  ipcMain.handle('pick-directory', async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })
+    return r.canceled ? null : r.filePaths[0] ?? null
+  })
+  ipcMain.handle('pick-file', async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'showHiddenFiles'], defaultPath: join(app.getPath('home'), '.ssh') })
+    return r.canceled ? null : r.filePaths[0] ?? null
+  })
+  ipcMain.handle('load-profiles', () => {
+    try {
+      return JSON.parse(readFileSync(join(app.getPath('userData'), 'profiles.json'), 'utf8'))
+    } catch {
+      return []
+    }
+  })
+  ipcMain.handle('save-profiles', (_e, p: unknown) => writeFileSync(join(app.getPath('userData'), 'profiles.json'), JSON.stringify(p, null, 2)))
+  ipcMain.handle('recent-repos', () => loadRecent())
+  ipcMain.handle('remove-recent', (_e, p: string) => saveRecent(loadRecent().filter((x) => x !== p)))
+  ipcMain.handle('snapshot', async (_e, repo: string) => {
+    touchRecent(repo)
+    return snapshot(repo)
+  })
+  ipcMain.handle('commit-detail', (_e, repo: string, hash: string) => commitDetail(repo, hash))
+  ipcMain.handle('diff', (_e, repo: string, src: DiffSource) => diff(repo, src))
+  ipcMain.handle('git', (_e, repo: string, args: string[], input?: string) => git(repo, args, input))
+  ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))
+  ipcMain.handle('clone', async (_e, url: string, dir: string, configArgs: string[] = []) => {
+    const name = basename(url.replace(/\/+$/, '').replace(/\.git$/, ''))
+    const cfg = configArgs.flatMap((kv) => ['-c', kv])
+    const r = await git(dir, [...cfg, 'clone', '--progress', url, name])
+    const path = join(dir, name)
+    if (r.ok) touchRecent(path)
+    return { ...r, path: r.ok ? path : undefined }
+  })
+  ipcMain.handle('init', (_e, dir: string) => git(dir, ['init']))
+  ipcMain.handle('append-ignore', (_e, repo: string, pattern: string) => {
+    const f = join(repo, '.gitignore')
+    const cur = existsSync(f) ? readFileSync(f, 'utf8') : ''
+    appendFileSync(f, (cur && !cur.endsWith('\n') ? '\n' : '') + pattern + '\n')
+  })
+  ipcMain.on('watch', (_e, repo: string) => watchRepo(repo))
+  ipcMain.on('unwatch', (_e, repo: string) => unwatchRepo(repo))
+  ipcMain.on('set-lang', (_e, l: string) => (lang = l === 'tr' ? 'tr' : 'en'))
+  ipcMain.handle('claude-commit-message', async (_e, repo: string) => {
+    const d = await stagedDiff(repo)
+    if (!d.trim()) return { ok: false, out: '', err: msg().nothingStaged }
+    const prompt =
+      'Write a git commit message for the staged diff on stdin. Follow the style of recent commits in this repo ' +
+      '(check `git log -n 15 --format=%s` if useful). Output ONLY the commit message: a concise subject line, ' +
+      'optionally a blank line and a short body. No code fences, no commentary.'
+    return runClaude(repo, prompt, d.slice(0, 200_000))
+  })
+
+  ipcMain.handle('claude-run', (_e, repo: string, prompt: string, input: string) => runClaude(repo, prompt, input))
+  ipcMain.handle('read-file', (_e, repo: string, p: string) => readFileSync(insideRepo(repo, p), 'utf8'))
+  ipcMain.handle('write-file', (_e, repo: string, p: string, content: string) => writeFileSync(insideRepo(repo, p), content))
+
+  ipcMain.on('pty-spawn', (e, id: string, cwd: string, cols: number, rows: number, command?: string) => {
+    terms.get(id)?.kill()
+    const { file, args } = defaultShell()
+    let t: pty.IPty
+    try {
+      t = pty.spawn(file, args, {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd,
+        env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>
+      })
+    } catch (err) {
+      e.sender.send('pty-data', id, `\x1b[31m${file}: ${String(err)}\x1b[0m\r\n`)
+      e.sender.send('pty-exit', id)
+      return
+    }
+    terms.set(id, t)
+    t.onData((d) => e.sender.send('pty-data', id, d))
+    t.onExit(() => {
+      if (terms.get(id) === t) terms.delete(id)
+      if (!e.sender.isDestroyed()) e.sender.send('pty-exit', id)
+    })
+    if (command) setTimeout(() => t.write(command + '\r'), 300)
+  })
+  ipcMain.on('pty-write', (_e, id: string, data: string) => terms.get(id)?.write(data))
+  ipcMain.on('pty-resize', (_e, id: string, cols: number, rows: number) => {
+    try {
+      terms.get(id)?.resize(cols, rows)
+    } catch {
+      /* pty already gone */
+    }
+  })
+  ipcMain.on('pty-kill', (_e, id: string) => {
+    terms.get(id)?.kill()
+    terms.delete(id)
+  })
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1500,
+    height: 950,
+    minWidth: 1000,
+    minHeight: 600,
+    backgroundColor: '#1b1d23',
+    title: 'GitClient',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true
+    }
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // Dev aid: GITCLIENT_SHOT=out.png [GITCLIENT_REPO=path] captures the window after load, then quits.
+  const shot = process.env.GITCLIENT_SHOT
+  if (shot) {
+    win.webContents.on('console-message', (...a: unknown[]) => console.log('[renderer]', ...a.slice(1).map((x) => (typeof x === 'object' ? (x as { message?: string }).message ?? '' : x))))
+    win.webContents.once('did-finish-load', async () => {
+      setTimeout(async () => {
+        if (process.env.GITCLIENT_JS) await win!.webContents.executeJavaScript(process.env.GITCLIENT_JS)
+        setTimeout(async () => {
+          const img = await win!.webContents.capturePage()
+          writeFileSync(shot, img.toPNG())
+          app.quit()
+        }, Number(process.env.GITCLIENT_JS_WAIT ?? 0))
+      }, 3000)
+    })
+  }
+  const query = process.env.GITCLIENT_REPO ? { repo: process.env.GITCLIENT_REPO } : undefined
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL + (query ? `?repo=${encodeURIComponent(query.repo)}` : ''))
+  else win.loadFile(join(__dirname, '../renderer/index.html'), { query })
+}
+
+app.whenReady().then(() => {
+  ensureSpawnHelper()
+  registerIpc()
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  for (const t of terms.values()) t.kill()
+  if (process.platform !== 'darwin') app.quit()
+})

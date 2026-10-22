@@ -1,0 +1,32 @@
+const PATHS: Record<string, string> = {
+  repo: 'M4 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 12.5v-9A1.5 1.5 0 0 1 4.5 2zM3 11.5A1.5 1.5 0 0 1 4.5 10H14',
+  branch: 'M5 3v10M5 9c0-3 6-2 6-5M5 3a1.5 1.5 0 1 0 0 .01M11 4a1.5 1.5 0 1 0 0 .01M5 13a1.5 1.5 0 1 0 0 .01',
+  chevron: 'M4 6l4 4 4-4',
+  fetch: 'M8 2v8M5 7l3 3 3-3M3 13h10',
+  pull: 'M8 2v9M4.5 7.5L8 11l3.5-3.5M3 14h10',
+  push: 'M8 14V5M4.5 8.5L8 5l3.5 3.5M3 2h10',
+  stash: 'M2.5 5.5h11v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM2 3h12v2.5H2zM6.5 8.5h3',
+  pop: 'M2.5 7.5h11v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM8 1.5v4M6 3.5l2-2 2 2',
+  terminal: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8 10.5h3.5',
+  claude: 'M8 1.5l1.4 4.1 4.1 1.4-4.1 1.4L8 12.5 6.6 8.4 2.5 7l4.1-1.4zM12.5 11l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z',
+  cloud: 'M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.7 1 2.5 2.5 0 0 1 .2 5z',
+  tag: 'M2 2.5h5.5L14 9l-5 5-6.5-6.5zM5 5a.5.5 0 1 0 0 .01',
+  folder: 'M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z',
+  close: 'M4 4l8 8M12 4l-8 8',
+  check: 'M3 8.5l3 3 7-7',
+  plus: 'M8 3v10M3 8h10',
+  minus: 'M3 8h10',
+  undo: 'M5 5L2.5 7.5 5 10M3 7.5h7a3 3 0 0 1 0 6H8',
+  search: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.5 10.5L14 14',
+  file: 'M4 1.5h5.5L12.5 4.5V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5zM9.5 1.5v3h3',
+  head: 'M3 8.5l3 3 7-7',
+  warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01'
+}
+
+export function Icon({ name, size = 15 }: { name: string; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d={PATHS[name] ?? ''} />
+    </svg>
+  )
+}

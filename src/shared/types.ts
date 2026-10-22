@@ -1,0 +1,145 @@
+// Types shared by main, preload and renderer.
+
+export interface Commit {
+  hash: string
+  parents: string[]
+  author: string
+  email: string
+  date: number // unix seconds
+  subject: string
+}
+
+export type RefKind = 'head' | 'remote' | 'tag'
+
+export interface Ref {
+  name: string // short name: "main", "origin/main", "v1.0"
+  fullName: string // "refs/heads/main"
+  kind: RefKind
+  hash: string // commit the ref points to (peeled for annotated tags)
+  upstream?: string
+  ahead?: number
+  behind?: number
+  isCurrent?: boolean
+}
+
+export interface Stash {
+  index: number
+  ref: string // "stash@{0}"
+  hash: string
+  message: string
+}
+
+export type FileState = 'M' | 'A' | 'D' | 'R' | 'C' | 'U' | '?' | 'T'
+
+export interface StatusFile {
+  path: string
+  origPath?: string
+  state: FileState
+}
+
+export type RepoOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null
+
+export interface RepoStatus {
+  branch: string | null // null = detached
+  head: string | null // null = unborn
+  upstream?: string
+  ahead: number
+  behind: number
+  staged: StatusFile[]
+  unstaged: StatusFile[] // includes untracked ('?')
+  conflicted: StatusFile[]
+  op: RepoOp
+}
+
+export interface Identity {
+  name: string
+  email: string
+  profile: string | null // gitclient.profile in local config
+  remoteUrl: string | null // first remote, used to suggest a profile
+}
+
+/** A git identity + credentials selector (work / personal ...). Stored only in the app's userData. */
+export interface Profile {
+  id: string
+  label: string
+  name: string
+  email: string
+  /** HTTPS: username the credential helper should use (keeps separate keychain entries per account). */
+  username?: string
+  /** SSH: private key used for this account (core.sshCommand). */
+  sshKey?: string
+  /** Remote URL substrings that select this profile automatically, e.g. "github.com/chef-games". */
+  match: string[]
+  color: string
+}
+
+export interface RepoSnapshot {
+  path: string
+  name: string
+  commits: Commit[]
+  refs: Ref[]
+  stashes: Stash[]
+  status: RepoStatus
+  identity: Identity
+}
+
+export interface CommitDetail {
+  hash: string
+  message: string
+  author: string
+  email: string
+  date: number
+  committer: string
+  commitDate: number
+  parents: string[]
+  files: StatusFile[]
+}
+
+export type DiffSource =
+  | { kind: 'unstaged'; path: string; untracked?: boolean }
+  | { kind: 'staged'; path: string }
+  | { kind: 'commit'; hash: string; parent?: string; path: string }
+
+export interface GitResult {
+  ok: boolean
+  out: string
+  err: string
+}
+
+export interface Api {
+  openRepoDialog(): Promise<string | null>
+  pickDirectory(): Promise<string | null>
+  recentRepos(): Promise<string[]>
+  removeRecent(path: string): Promise<void>
+  snapshot(repo: string): Promise<RepoSnapshot>
+  commitDetail(repo: string, hash: string): Promise<CommitDetail>
+  diff(repo: string, src: DiffSource): Promise<string>
+  /** Run an arbitrary git command (args array, never a shell string). */
+  git(repo: string, args: string[], input?: string): Promise<GitResult>
+  applyPatch(repo: string, patch: string, opts: { cached: boolean; reverse: boolean }): Promise<GitResult>
+  /** configArgs: extra `-c key=value` pairs (account credentials) used for the clone itself. */
+  clone(url: string, dir: string, configArgs?: string[]): Promise<GitResult & { path?: string }>
+  init(dir: string): Promise<GitResult>
+  appendIgnore(repo: string, pattern: string): Promise<void>
+  watch(repo: string): void
+  unwatch(repo: string): void
+  onRepoChanged(cb: (repo: string) => void): () => void
+  setLang(lang: string): void
+  loadProfiles(): Promise<Profile[]>
+  saveProfiles(p: Profile[]): Promise<void>
+  pickFile(): Promise<string | null>
+  claudeCommitMessage(repo: string): Promise<GitResult>
+  /** Headless `claude -p <prompt>` in the repo with `input` on stdin. */
+  claudeRun(repo: string, prompt: string, input: string): Promise<GitResult>
+  readFile(repo: string, path: string): Promise<string>
+  writeFile(repo: string, path: string, content: string): Promise<void>
+  pty: {
+    spawn(id: string, cwd: string, cols: number, rows: number, command?: string): void
+    write(id: string, data: string): void
+    resize(id: string, cols: number, rows: number): void
+    kill(id: string): void
+    onData(cb: (id: string, data: string) => void): () => void
+    onExit(cb: (id: string) => void): () => void
+  }
+  platform: string
+}

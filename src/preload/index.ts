@@ -1,0 +1,45 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Api } from '../shared/types'
+
+function listen<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
+  const h = (_e: unknown, ...args: unknown[]): void => cb(...(args as T))
+  ipcRenderer.on(channel, h)
+  return () => ipcRenderer.removeListener(channel, h)
+}
+
+const api: Api = {
+  openRepoDialog: () => ipcRenderer.invoke('open-repo-dialog'),
+  pickDirectory: () => ipcRenderer.invoke('pick-directory'),
+  recentRepos: () => ipcRenderer.invoke('recent-repos'),
+  removeRecent: (p) => ipcRenderer.invoke('remove-recent', p),
+  snapshot: (repo) => ipcRenderer.invoke('snapshot', repo),
+  commitDetail: (repo, hash) => ipcRenderer.invoke('commit-detail', repo, hash),
+  diff: (repo, src) => ipcRenderer.invoke('diff', repo, src),
+  git: (repo, args, input) => ipcRenderer.invoke('git', repo, args, input),
+  applyPatch: (repo, patch, opts) => ipcRenderer.invoke('apply-patch', repo, patch, opts),
+  clone: (url, dir, configArgs) => ipcRenderer.invoke('clone', url, dir, configArgs),
+  init: (dir) => ipcRenderer.invoke('init', dir),
+  appendIgnore: (repo, pattern) => ipcRenderer.invoke('append-ignore', repo, pattern),
+  watch: (repo) => ipcRenderer.send('watch', repo),
+  unwatch: (repo) => ipcRenderer.send('unwatch', repo),
+  onRepoChanged: (cb) => listen<[string]>('repo-changed', cb),
+  setLang: (lang) => ipcRenderer.send('set-lang', lang),
+  loadProfiles: () => ipcRenderer.invoke('load-profiles'),
+  saveProfiles: (p) => ipcRenderer.invoke('save-profiles', p),
+  pickFile: () => ipcRenderer.invoke('pick-file'),
+  claudeCommitMessage: (repo) => ipcRenderer.invoke('claude-commit-message', repo),
+  claudeRun: (repo, prompt, input) => ipcRenderer.invoke('claude-run', repo, prompt, input),
+  readFile: (repo, path) => ipcRenderer.invoke('read-file', repo, path),
+  writeFile: (repo, path, content) => ipcRenderer.invoke('write-file', repo, path, content),
+  pty: {
+    spawn: (id, cwd, cols, rows, command) => ipcRenderer.send('pty-spawn', id, cwd, cols, rows, command),
+    write: (id, data) => ipcRenderer.send('pty-write', id, data),
+    resize: (id, cols, rows) => ipcRenderer.send('pty-resize', id, cols, rows),
+    kill: (id) => ipcRenderer.send('pty-kill', id),
+    onData: (cb) => listen<[string, string]>('pty-data', cb),
+    onExit: (cb) => listen<[string]>('pty-exit', cb)
+  },
+  platform: process.platform
+}
+
+contextBridge.exposeInMainWorld('api', api)

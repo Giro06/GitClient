@@ -1,0 +1,352 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Commit, Ref } from '../../../shared/types'
+import { fullTime, initials, relTime, shortHash } from '../format'
+import { GraphRow, layout, PALETTE, Seg, WIP } from '../graph'
+import { useActions, useRepo } from '../repo'
+import { useUi } from '../ui'
+import { Icon } from './Icon'
+import { DRAG_MIME, useRefMenu } from './Sidebar'
+import { t } from '../i18n'
+
+const ROW_H = 30
+const LANE_W = 20
+const PAD = 8
+const NODE_R = 9
+
+const laneX = (i: number): number => PAD + i * LANE_W + LANE_W / 2
+const yOf = (y: Seg['y1']): number => (y === 'top' ? 0 : y === 'mid' ? ROW_H / 2 : ROW_H)
+
+function segPath(s: Seg): string {
+  const x1 = laneX(s.x1)
+  const x2 = laneX(s.x2)
+  const y1 = yOf(s.y1)
+  const y2 = yOf(s.y2)
+  if (x1 === x2) return `M${x1} ${y1}L${x2} ${y2}`
+  // Branch-out: leave the node horizontally then bend down. Converge: come down then bend into the node.
+  if (s.y1 === 'mid') return `M${x1} ${y1}L${x2 - Math.sign(x2 - x1) * 8} ${y1}Q${x2} ${y1} ${x2} ${Math.min(y2, y1 + 8)}L${x2} ${y2}`
+  return `M${x1} ${y1}L${x1} ${Math.max(y1, y2 - 8)}Q${x1} ${y2} ${x1 + Math.sign(x2 - x1) * 8} ${y2}L${x2} ${y2}`
+}
+
+interface RowProps {
+  c: Commit
+  g: GraphRow
+  width: number
+  refs: Ref[]
+  selected: boolean
+  isHead: boolean
+  dim: boolean
+  refsW: number
+  dirtyCount: number
+}
+
+const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount }: RowProps) {
+  const { select, run } = useRepo()
+  const a = useActions()
+  const ui = useUi()
+  const refMenu = useRefMenu()
+  const [over, setOver] = useState(false)
+  const isWip = c.hash === WIP
+  const color = PALETTE[g.color]
+  const isMerge = c.parents.length > 1
+  const dropTarget = refs.find((r) => r.kind === 'head')
+
+  const commitMenu = (e: React.MouseEvent): void => {
+    if (isWip) {
+      ui.menu(e, [
+        { label: t('stash'), onClick: () => a.stash() },
+        { label: t('discardAll'), danger: true, onClick: () => a.discardAll() }
+      ])
+      return
+    }
+    const branchHere = refs.filter((r) => r.kind !== 'tag')
+    ui.menu(e, [
+      ...branchHere.map((r) => ({ label: `${t('checkout')} ${r.name}`, onClick: () => a.checkoutBranch(r) })),
+      { label: t('checkoutThis'), onClick: () => run('Checkout', ['switch', '--detach', c.hash]) },
+      { label: t('branchHere'), onClick: () => a.createBranch(c.hash) },
+      { label: t('createTag'), onClick: () => a.createTag(c.hash) },
+      { separator: true },
+      { label: t('cherryPick'), disabled: isHead, onClick: () => run('Cherry-pick', ['cherry-pick', ...(isMerge ? ['-m', '1'] : []), c.hash]) },
+      { label: t('revert'), onClick: () => run('Revert', ['revert', '--no-edit', ...(isMerge ? ['-m', '1'] : []), c.hash]) },
+      { label: t('resetHere', { cur: a.current ?? 'HEAD' }), hint: 'soft / mixed / hard', onClick: () => resetMenu(e) },
+      { separator: true },
+      { label: t('claudeExplain'), onClick: () => a.askClaudeCommit(c.hash) },
+      { label: t('claudeReview'), onClick: () => a.reviewClaudeCommit(c.hash) },
+      { separator: true },
+      { label: t('copySha'), hint: shortHash(c.hash), onClick: () => navigator.clipboard.writeText(c.hash) },
+      { label: t('copyMessage'), onClick: () => navigator.clipboard.writeText(c.subject) }
+    ])
+  }
+  const resetMenu = (e: React.MouseEvent): void =>
+    ui.menu(e, [
+      { label: t('resetSoft'), onClick: () => a.reset(c.hash, 'soft') },
+      { label: t('resetMixed'), onClick: () => a.reset(c.hash, 'mixed') },
+      { label: t('resetHard'), danger: true, onClick: () => a.reset(c.hash, 'hard') }
+    ])
+
+  // Merge local + remote refs with the same branch name into one pill.
+  const pills = useMemo(() => {
+    const out: { label: string; local?: Ref; remote: Ref[]; tag?: Ref }[] = []
+    for (const r of refs) {
+      if (r.kind === 'tag') out.push({ label: r.name, remote: [], tag: r })
+      else if (r.kind === 'head') out.push({ label: r.name, local: r, remote: [] })
+    }
+    for (const r of refs.filter((x) => x.kind === 'remote')) {
+      const short = r.name.split('/').slice(1).join('/')
+      const p = out.find((x) => x.local?.name === short)
+      if (p) p.remote.push(r)
+      else out.push({ label: r.name, remote: [r] })
+    }
+    return out.sort((x, y) => Number(!!y.local?.isCurrent) - Number(!!x.local?.isCurrent) || Number(!x.local) - Number(!y.local))
+  }, [refs])
+
+  return (
+    <div
+      className={`g-row${selected ? ' selected' : ''}${isHead ? ' head' : ''}${dim ? ' dim' : ''}${over ? ' drop' : ''}${isWip ? ' wip' : ''}`}
+      style={{ height: ROW_H, ['--lane' as string]: color }}
+      onClick={() => select(isWip ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })}
+      onDoubleClick={() => !isWip && refs.find((r) => r.kind === 'head' && !r.isCurrent) && a.checkoutBranch(refs.find((r) => r.kind === 'head')!)}
+      onContextMenu={commitMenu}
+      onDragOver={(e) => {
+        if (dropTarget && e.dataTransfer.types.includes(DRAG_MIME)) {
+          e.preventDefault()
+          setOver(true)
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const src = e.dataTransfer.getData(DRAG_MIME)
+        if (src && dropTarget) a.dropBranch(e, src, dropTarget.name)
+      }}
+    >
+      <div className="g-refs" style={{ width: refsW }}>
+        {pills.slice(0, 2).map((p) => {
+          const r = p.local ?? p.tag ?? p.remote[0]
+          return (
+            <span
+              key={p.label}
+              className={`pill${p.local?.isCurrent ? ' current' : ''}${p.tag ? ' tag' : ''}`}
+              style={{ ['--c' as string]: color }}
+              draggable={!p.tag}
+              onDragStart={(e) => {
+                e.stopPropagation()
+                e.dataTransfer.setData(DRAG_MIME, r.name)
+              }}
+              onContextMenu={(e) => {
+                e.stopPropagation()
+                ui.menu(e, refMenu(r))
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                if (!p.tag && !p.local?.isCurrent) a.checkoutBranch(r)
+              }}
+              title={[p.local?.name, ...p.remote.map((x) => x.name), p.tag?.name].filter(Boolean).join('\n')}
+            >
+              {p.local?.isCurrent && <Icon name="check" size={11} />}
+              <span className="pill-label">{p.label}</span>
+              {p.local && (p.local.ahead || p.local.behind) ? (
+                <span className="pill-ab">
+                  {p.local.behind ? `↓${p.local.behind}` : ''}
+                  {p.local.ahead ? `↑${p.local.ahead}` : ''}
+                </span>
+              ) : null}
+              {p.local && <Icon name="repo" size={10} />}
+              {p.remote.length > 0 && <Icon name="cloud" size={11} />}
+              {p.tag && <Icon name="tag" size={10} />}
+            </span>
+          )
+        })}
+        {pills.length > 2 && (
+          <span className="pill more" style={{ ['--c' as string]: color }} title={pills.slice(2).map((p) => p.label).join('\n')}>
+            +{pills.length - 2}
+          </span>
+        )}
+        {pills.length > 0 && <span className="pill-line" style={{ background: color }} />}
+      </div>
+      <svg className="g-svg" width={width} height={ROW_H}>
+        {g.segs.map((s, i) => (
+          <path key={i} d={segPath(s)} stroke={PALETTE[s.color]} strokeWidth={2.2} fill="none" strokeDasharray={s.dashed ? '3 3' : undefined} strokeLinecap="round" />
+        ))}
+        {isWip ? (
+          <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 1} fill="var(--bg)" stroke={color} strokeWidth={2} strokeDasharray="3 2.5" />
+        ) : isMerge ? (
+          <circle cx={laneX(g.col)} cy={ROW_H / 2} r={5} fill={color} stroke="var(--bg)" strokeWidth={1.5} />
+        ) : (
+          <g>
+            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R + 1.5} fill={color} />
+            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 0.5} fill="var(--avatar-bg)" />
+            <text x={laneX(g.col)} y={ROW_H / 2 + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={color}>
+              {initials(c.author)}
+            </text>
+          </g>
+        )}
+      </svg>
+      <div className="g-msg">
+        {isWip ? (
+          <span className="wip-label">
+            // WIP <span className="wip-count">{t('files', { n: dirtyCount })}</span>
+          </span>
+        ) : (
+          c.subject
+        )}
+      </div>
+      <div className="g-author">{isWip ? '' : c.author}</div>
+      <div className="g-date" title={isWip ? '' : fullTime(c.date)}>{isWip ? '' : relTime(c.date)}</div>
+      <div className="g-sha">{isWip ? '' : shortHash(c.hash)}</div>
+    </div>
+  )
+})
+
+export function GraphView() {
+  const { snap, selection, select } = useRepo()
+  const st = snap.status
+  const dirtyCount = st.staged.length + st.unstaged.length + st.conflicted.length
+  const scroller = useRef<HTMLDivElement>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewH, setViewH] = useState(800)
+  const [query, setQuery] = useState('')
+  const [refsW, setRefsW] = useState(() => Number(localStorage.getItem('refsW')) || 190)
+
+  const commits = useMemo<Commit[]>(() => {
+    if (!dirtyCount) return snap.commits
+    const wip: Commit = { hash: WIP, parents: st.head ? [st.head] : [], author: '', email: '', date: Date.now() / 1000, subject: '' }
+    return [wip, ...snap.commits]
+  }, [snap.commits, dirtyCount, st.head])
+
+  const { rows, maxWidth } = useMemo(() => layout(commits), [commits])
+  const graphW = Math.min(PAD * 2 + maxWidth * LANE_W, 420)
+
+  const refsByHash = useMemo(() => {
+    const m = new Map<string, Ref[]>()
+    for (const r of snap.refs) m.set(r.hash, [...(m.get(r.hash) ?? []), r])
+    return m
+  }, [snap.refs])
+
+  const q = query.trim().toLowerCase()
+  const matches = useMemo(() => {
+    if (!q) return null
+    const s = new Set<number>()
+    commits.forEach((c, i) => {
+      if (c.subject.toLowerCase().includes(q) || c.author.toLowerCase().includes(q) || c.hash.startsWith(q)) s.add(i)
+    })
+    return s
+  }, [q, commits])
+
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setViewH(el.clientHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const selIndex = useMemo(() => {
+    if (!selection) return -1
+    if (selection.kind === 'wip') return commits[0]?.hash === WIP ? 0 : -1
+    return commits.findIndex((c) => c.hash === selection.hash)
+  }, [selection, commits])
+
+  // Keep the selected row in view when selection comes from elsewhere (sidebar, keyboard).
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || selIndex < 0) return
+    const top = selIndex * ROW_H
+    if (top < el.scrollTop) el.scrollTop = top - ROW_H
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top - el.clientHeight + ROW_H * 2
+  }, [selIndex])
+
+  const onKey = (e: React.KeyboardEvent): void => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const n = Math.max(0, Math.min(commits.length - 1, selIndex + (e.key === 'ArrowDown' ? 1 : -1)))
+    const c = commits[n]
+    if (c) select(c.hash === WIP ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })
+  }
+
+  const jumpNext = (): void => {
+    if (!matches?.size) return
+    const sorted = [...matches].sort((x, y) => x - y)
+    const next = sorted.find((i) => i > selIndex) ?? sorted[0]
+    const c = commits[next]
+    select(c.hash === WIP ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })
+  }
+
+  const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 10)
+  const end = Math.min(commits.length, Math.ceil((scrollTop + viewH) / ROW_H) + 10)
+
+  const startResize = (e: React.MouseEvent): void => {
+    const x0 = e.clientX
+    const w0 = refsW
+    const move = (ev: MouseEvent): void => setRefsW(Math.max(80, Math.min(420, w0 + ev.clientX - x0)))
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      setRefsW((w) => (localStorage.setItem('refsW', String(w)), w))
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
+  if (!commits.length)
+    return (
+      <div className="empty-graph">
+        <p>{t('noCommits')}</p>
+        <p className="muted">{t('noCommitsHint')}</p>
+      </div>
+    )
+
+  return (
+    <div className="graph" tabIndex={0} onKeyDown={onKey}>
+      <div className="g-head">
+        <div style={{ width: refsW }} className="gh-cell">
+          {t('colRefs')}
+          <span className="col-resize" onMouseDown={startResize} />
+        </div>
+        <div style={{ width: graphW }} className="gh-cell">{t('colGraph')}</div>
+        <div className="gh-cell g-msg">
+          {t('colMessage')}
+          <div className="g-search">
+            <Icon name="search" size={12} />
+            <input
+              placeholder={t('searchPh')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === 'Enter') jumpNext()
+                if (e.key === 'Escape') setQuery('')
+              }}
+            />
+            {matches && <span className="g-search-n">{matches.size}</span>}
+          </div>
+        </div>
+        <div className="gh-cell g-author">{t('colAuthor')}</div>
+        <div className="gh-cell g-date">{t('colDate')}</div>
+        <div className="gh-cell g-sha">SHA</div>
+      </div>
+      <div className="g-body" ref={scroller} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+        <div style={{ height: commits.length * ROW_H, position: 'relative' }}>
+          <div style={{ position: 'absolute', top: start * ROW_H, left: 0, right: 0 }}>
+            {commits.slice(start, end).map((c, k) => {
+              const i = start + k
+              return (
+                <Row
+                  key={c.hash}
+                  c={c}
+                  g={rows[i]}
+                  width={graphW}
+                  refs={refsByHash.get(c.hash) ?? []}
+                  selected={i === selIndex}
+                  isHead={c.hash === st.head}
+                  dim={!!matches && !matches.has(i)}
+                  refsW={refsW}
+                  dirtyCount={dirtyCount}
+                />
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

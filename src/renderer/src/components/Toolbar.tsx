@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import { sendToClaude } from '../bridge'
+import { useActions, useRepo } from '../repo'
+import { useUi } from '../ui'
+import { Icon } from './Icon'
+import { IdentityChip } from './Profiles'
+import { t } from '../i18n'
+
+interface Props {
+  onClose(): void
+  onSwitch(path: string): void
+  termOpen: boolean
+  toggleTerm(): void
+}
+
+export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
+  const { snap, busy, run } = useRepo()
+  const a = useActions()
+  const ui = useUi()
+  const st = snap.status
+  const [recent, setRecent] = useState<string[]>([])
+  useEffect(() => {
+    api.recentRepos().then(setRecent)
+  }, [snap.path])
+
+  const repoMenu = (e: React.MouseEvent): void => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    ui.menu({ clientX: r.left, clientY: r.bottom + 4 }, [
+      ...recent.filter((p) => p !== snap.path).slice(0, 10).map((p) => ({ label: p.split(/[\\/]/).pop(), hint: p, onClick: () => onSwitch(p) })),
+      { separator: true },
+      { label: t('openOtherRepo'), onClick: async () => { const p = await api.openRepoDialog(); if (p) onSwitch(p) } },
+      { label: t('closeRepo'), onClick: onClose }
+    ])
+  }
+
+  const dropdown = (e: React.MouseEvent, items: Parameters<typeof ui.menu>[1]): void => {
+    e.stopPropagation()
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    ui.menu({ clientX: r.left, clientY: r.bottom + 4 }, items)
+  }
+
+  return (
+    <div className="toolbar">
+      <div className="tb-left">
+        <button className="repo-btn" onClick={repoMenu}>
+          <Icon name="repo" />
+          <span className="repo-name">{snap.name}</span>
+          <span className="repo-branch">
+            <Icon name="branch" size={12} />
+            {st.branch ?? `detached @ ${st.head?.slice(0, 7) ?? '—'}`}
+          </span>
+          <Icon name="chevron" size={10} />
+        </button>
+        <IdentityChip />
+      </div>
+      <div className="tb-center">
+        <button className="tb-btn" onClick={() => a.fetch()} title="git fetch --all --prune">
+          <Icon name="fetch" />
+          <span>Fetch</span>
+        </button>
+        <div className="tb-split">
+          <button className="tb-btn" onClick={() => a.pull()} title="git pull">
+            <Icon name="pull" />
+            <span>Pull{st.behind ? <b className="badge">{st.behind}</b> : null}</span>
+          </button>
+          <button
+            className="tb-caret"
+            onClick={(e) =>
+              dropdown(e, [
+                { label: t('pullMerge'), onClick: () => a.pull('merge') },
+                { label: t('pullRebase'), onClick: () => a.pull('rebase') },
+                { label: t('pullFF'), onClick: () => a.pull('ff') }
+              ])
+            }
+          >
+            <Icon name="chevron" size={9} />
+          </button>
+        </div>
+        <div className="tb-split">
+          <button className="tb-btn" onClick={() => a.push()} title="git push">
+            <Icon name="push" />
+            <span>Push{st.ahead ? <b className="badge">{st.ahead}</b> : null}</span>
+          </button>
+          <button
+            className="tb-caret"
+            onClick={(e) =>
+              dropdown(e, [
+                { label: 'Push', onClick: () => a.push() },
+                { label: t('forcePush'), danger: true, onClick: () => a.push(true) },
+                { label: t('pushTags'), onClick: () => run('Push tags', ['push', '--tags']) }
+              ])
+            }
+          >
+            <Icon name="chevron" size={9} />
+          </button>
+        </div>
+        <div className="tb-sep" />
+        <button className="tb-btn" onClick={() => a.createBranch()}>
+          <Icon name="branch" />
+          <span>Branch</span>
+        </button>
+        <button className="tb-btn" onClick={() => a.stash()}>
+          <Icon name="stash" />
+          <span>Stash</span>
+        </button>
+        <button className="tb-btn" onClick={() => run('Stash pop', ['stash', 'pop'])} disabled={!snap.stashes.length}>
+          <Icon name="pop" />
+          <span>Pop</span>
+        </button>
+        <div className="tb-sep" />
+        <button className={`tb-btn${termOpen ? ' active' : ''}`} onClick={toggleTerm} title="Terminal / Claude Code">
+          <Icon name="terminal" />
+          <span>Terminal</span>
+        </button>
+        <button
+          className="tb-btn claude"
+          title={t('askClaudeTip')}
+          onClick={async () => {
+            const v = await ui.prompt({ title: t('askClaude'), fields: [{ name: 'q', label: t('prompt'), type: 'textarea' }], okLabel: t('send') })
+            const q = String(v?.q ?? '').trim()
+            if (q) sendToClaude(q)
+          }}
+        >
+          <Icon name="claude" />
+          <span>Claude</span>
+        </button>
+      </div>
+      <div className="tb-right">{busy && <span className="busy"><span className="spinner" />{busy}</span>}</div>
+    </div>
+  )
+}
