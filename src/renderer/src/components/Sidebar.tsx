@@ -1,67 +1,12 @@
 import { useMemo, useState } from 'react'
 import type { Ref, Stash } from '../../../shared/types'
 import { useActions, useRepo } from '../repo'
-import { MenuItem, useUi } from '../ui'
+import { useMenus } from '../menus'
 import { Icon } from './Icon'
 import { refColor, trunkName } from '../branches'
 import { t } from '../i18n'
 
 export const DRAG_MIME = 'application/x-gitclient-branch'
-
-/** Context menu for a branch/tag; shared with the ref pills in the graph. */
-export function useRefMenu(): (ref: Ref) => MenuItem[] {
-  const a = useActions()
-  const { run, select, snap } = useRepo()
-  return (ref) => {
-    const cur = a.current
-    if (ref.kind === 'tag')
-      return [
-        { label: t('gotoCommit'), onClick: () => select({ kind: 'commit', hash: ref.hash }) },
-        { label: t('checkoutDetached'), onClick: () => run('Checkout', ['switch', '--detach', ref.name]) },
-        { label: t('branchHere'), onClick: () => a.createBranch(ref.name) },
-        { separator: true },
-        { label: t('pushTag'), onClick: () => run(`Push ${ref.name}`, ['push', a.remotes()[0] ?? 'origin', ref.fullName]) },
-        { label: t('deleteTag'), danger: true, onClick: () => run(`Delete tag ${ref.name}`, ['tag', '-d', ref.name]) }
-      ]
-    const isCur = ref.kind === 'head' && ref.name === cur
-    const items: MenuItem[] = [
-      ...(isCur ? [] : [{ label: t('checkout'), onClick: () => a.checkoutBranch(ref) }]),
-      { label: t('gotoCommit'), onClick: () => select({ kind: 'commit', hash: ref.hash }) },
-      { separator: true },
-      // GitKraken-style: offer both directions, whatever is checked out.
-      ...(cur && !isCur
-        ? [
-            { label: t('mergeInto', { src: ref.name, dst: cur }), onClick: () => a.mergeInto(ref.name, cur) },
-            ...(ref.kind === 'head' ? [{ label: t('mergeInto', { src: cur, dst: ref.name }), onClick: () => a.mergeInto(cur, ref.name) }] : []),
-            { label: t('rebaseOnto', { cur, onto: ref.name }), onClick: () => a.rebaseOnto(cur, ref.name) }
-          ]
-        : []),
-      ...(isCur && a.trunk && a.trunk !== ref.name && snap.refs.some((x) => x.kind === 'head' && x.name === a.trunk)
-        ? [
-            { label: t('mergeInto', { src: ref.name, dst: a.trunk }), onClick: () => a.mergeInto(ref.name, a.trunk!) },
-            { label: t('rebaseOnto', { cur: ref.name, onto: a.trunk }), onClick: () => a.rebaseOnto(ref.name, a.trunk!) }
-          ]
-        : []),
-      { label: t('branchHere'), onClick: () => a.createBranch(ref.name) }
-    ]
-    if (ref.kind === 'head') {
-      items.push(
-        { separator: true },
-        { label: t('push'), onClick: () => (isCur ? a.push() : run(`Push ${ref.name}`, ['push', '-u', a.remotes()[0] ?? 'origin', ref.name])) },
-        { label: t('rename'), onClick: () => a.renameBranch(ref) },
-        { label: t('delete'), danger: true, disabled: isCur, onClick: () => a.deleteBranch(ref) }
-      )
-    } else {
-      items.push({ separator: true }, { label: t('deleteRemoteBranch'), danger: true, onClick: () => a.deleteBranch(ref) })
-    }
-    items.push(
-      { separator: true },
-      { label: t('claudeCompare'), disabled: isCur, onClick: () => a.compareClaude(ref.name) },
-      { label: t('copyName'), onClick: () => navigator.clipboard.writeText(ref.name) }
-    )
-    return items
-  }
-}
 
 interface TreeNode {
   name: string
@@ -91,6 +36,8 @@ function buildTree(refs: Ref[], strip = 0): TreeNode {
 
 export function Sidebar() {
   const { snap } = useRepo()
+  const menus = useMenus()
+  const a = useActions()
   const [filter, setFilter] = useState('')
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const f = filter.toLowerCase()
@@ -98,7 +45,7 @@ export function Sidebar() {
 
   const locals = useMemo(() => snap.refs.filter((r) => r.kind === 'head' && match(r)), [snap.refs, f])
   const remotesByName = useMemo(() => {
-    const m = new Map<string, Ref[]>()
+    const m = new Map<string, Ref[]>(snap.remotes.map((name) => [name, []]))
     for (const r of snap.refs.filter((x) => x.kind === 'remote' && match(x))) {
       const remote = r.name.split('/')[0]
       m.set(remote, [...(m.get(remote) ?? []), r])
@@ -108,7 +55,8 @@ export function Sidebar() {
   const tags = useMemo(() => snap.refs.filter((r) => r.kind === 'tag' && match(r)).reverse(), [snap.refs, f])
   const stashes = snap.stashes.filter((s) => !f || s.message.toLowerCase().includes(f))
 
-  const toggle = (k: string): void => setCollapsed((c) => ({ ...c, [k]: !c[k] }))
+  // `closedNow` lets sections that start closed open on the first click.
+  const toggle = (k: string, closedNow?: boolean): void => setCollapsed((c) => ({ ...c, [k]: closedNow === undefined ? !c[k] : !closedNow }))
 
   return (
     <div className="sidebar">
@@ -120,10 +68,10 @@ export function Sidebar() {
         <Section id="local" title={t('local')} count={locals.length} collapsed={collapsed} toggle={toggle}>
           <Tree node={buildTree(locals)} depth={0} collapsed={collapsed} toggle={toggle} prefix="local" />
         </Section>
-        <Section id="remote" title={t('remote')} count={[...remotesByName.values()].reduce((n, l) => n + l.length, 0)} collapsed={collapsed} toggle={toggle}>
+        <Section id="remote" title={t('remote')} action={{ title: t('m_addRemote'), onClick: () => a.addRemote() }} count={[...remotesByName.values()].reduce((n, l) => n + l.length, 0)} collapsed={collapsed} toggle={toggle}>
           {[...remotesByName.entries()].map(([remote, list]) => (
             <div key={remote}>
-              <div className="sb-folder" style={{ paddingLeft: 14 }} onClick={() => toggle(`r:${remote}`)}>
+              <div className="sb-folder" style={{ paddingLeft: 14 }} onClick={() => toggle(`r:${remote}`)} onContextMenu={(e) => menus.open(e, menus.remote(remote))}>
                 <span className={`caret${collapsed[`r:${remote}`] ? ' closed' : ''}`}>▾</span>
                 <Icon name="cloud" size={13} />
                 {remote}
@@ -152,18 +100,31 @@ function Section(props: {
   title: string
   count: number
   collapsed: Record<string, boolean>
-  toggle: (k: string) => void
+  toggle: (k: string, closedNow?: boolean) => void
   defaultClosed?: boolean
+  action?: { title: string; onClick(): void }
   children: React.ReactNode
 }) {
   const key = `s:${props.id}`
   const closed = props.collapsed[key] ?? props.defaultClosed ?? false
   return (
     <div className="sb-section">
-      <div className="sb-header" onClick={() => props.toggle(key)}>
+      <div className="sb-header" onClick={() => props.toggle(key, closed)}>
         <span className={`caret${closed ? ' closed' : ''}`}>▾</span>
         {props.title}
         <span className="sb-count">{props.count}</span>
+        {props.action && (
+          <button
+            className="sb-add"
+            title={props.action.title}
+            onClick={(e) => {
+              e.stopPropagation()
+              props.action!.onClick()
+            }}
+          >
+            <Icon name="plus" size={11} />
+          </button>
+        )}
       </div>
       {!closed && props.children}
     </div>
@@ -199,21 +160,23 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
   const { select, selection, snap } = useRepo()
   const color = r.kind === 'tag' ? undefined : refColor(r.name, trunkName(snap.refs, snap.status.branch))
   const a = useActions()
-  const ui = useUi()
-  const menu = useRefMenu()
+  const menus = useMenus()
+  const { filter } = useRepo()
+  const hidden = filter.hidden.includes(r.fullName)
+  const solo = filter.solo.includes(r.fullName)
   const [over, setOver] = useState(false)
   const isSel = selection?.kind === 'commit' && selection.hash === r.hash
   const draggable = r.kind !== 'tag'
   return (
     <div
-      className={`sb-item${r.isCurrent ? ' current' : ''}${isSel ? ' selected' : ''}${over ? ' drop' : ''}`}
+      className={`sb-item${r.isCurrent ? ' current' : ''}${isSel ? ' selected' : ''}${over ? ' drop' : ''}${hidden ? ' hidden-ref' : ''}${solo ? ' solo-ref' : ''}`}
       style={{ paddingLeft: 26 + depth * 12 }}
       title={r.upstream ? `${r.name} ⇄ ${r.upstream}` : r.name}
       onClick={() => select({ kind: 'commit', hash: r.hash })}
       onMouseEnter={() => r.kind !== 'tag' && focusBranch(r.name)}
       onMouseLeave={() => focusBranch(null)}
       onDoubleClick={() => r.kind !== 'tag' && !r.isCurrent && a.checkoutBranch(r)}
-      onContextMenu={(e) => ui.menu(e, menu(r))}
+      onContextMenu={(e) => menus.open(e, menus.branch(r))}
       draggable={draggable}
       onDragStart={(e) => e.dataTransfer.setData(DRAG_MIME, r.name)}
       onDragOver={(e) => {
@@ -235,6 +198,7 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
         <span className="ref-ico" style={{ color }}><Icon name={r.kind === 'tag' ? 'tag' : r.kind === 'remote' ? 'cloud' : 'branch'} size={12} /></span>
       )}
       <span className="sb-label">{label}</span>
+      {(hidden || solo) && <span className="ref-flag">{solo ? 'SOLO' : <Icon name="eyeoff" size={11} />}</span>}
       {(r.ahead || r.behind) ? (
         <span className="ab">
           {r.behind ? <span>↓{r.behind}</span> : null}
@@ -246,22 +210,15 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
 }
 
 function StashItem({ s }: { s: Stash }) {
-  const { run, select } = useRepo()
-  const ui = useUi()
+  const { select } = useRepo()
+  const menus = useMenus()
   return (
     <div
       className="sb-item"
       style={{ paddingLeft: 26 }}
       title={s.message}
       onClick={() => select({ kind: 'commit', hash: s.hash })}
-      onContextMenu={(e) =>
-        ui.menu(e, [
-          { label: t('apply'), onClick: () => run('Stash apply', ['stash', 'apply', s.ref]) },
-          { label: t('pop'), onClick: () => run('Stash pop', ['stash', 'pop', s.ref]) },
-          { separator: true },
-          { label: t('delete'), danger: true, onClick: async () => (await ui.confirm(t('deleteStashQ', { ref: s.ref }), s.message, true)) && run('Stash drop', ['stash', 'drop', s.ref]) }
-        ])
-      }
+      onContextMenu={(e) => menus.open(e, menus.stash(s))}
     >
       <Icon name="stash" size={12} />
       <span className="sb-label">{s.message.replace(/^(WIP on|On) [^:]+: /, '')}</span>

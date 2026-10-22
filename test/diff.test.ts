@@ -110,3 +110,28 @@ describe('diff: hunk and line staging against a real repo', () => {
     expect(fd.hunks[0].lines.map((l) => l.kind)).toEqual(['add', 'add'])
   })
 })
+
+describe('diff: word highlight and split rows', () => {
+  it('marks only the changed words of a modified line', async () => {
+    const { wordDiff } = await import('../src/renderer/src/diff')
+    const w = wordDiff('const speed = 5;', 'const speed = 7;')!
+    expect(w.a.filter((s) => s.changed).map((s) => s.text)).toEqual(['5'])
+    expect(w.b.filter((s) => s.changed).map((s) => s.text)).toEqual(['7'])
+    expect(wordDiff('completely different', 'nothing alike here at all')).toBeNull()
+  })
+
+  it('pairs replaced lines and builds side-by-side rows', async () => {
+    const { pairChanges, splitRows } = await import('../src/renderer/src/diff')
+    const h = parseDiff(SAMPLE).hunks[0]
+    const pairs = pairChanges(h)
+    expect(pairs.get(1)).toBe(2) // "-two" <-> "+TWO"
+    const rows = splitRows(h)
+    expect(rows.map((r) => [r.left?.line.text ?? null, r.right?.line.text ?? null])).toEqual([
+      ['one', 'one'],
+      ['two', 'TWO'],
+      [null, 'two and a half'],
+      ['three', 'three'],
+      ['four', null]
+    ])
+  })
+})

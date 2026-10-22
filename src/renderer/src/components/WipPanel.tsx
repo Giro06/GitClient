@@ -4,6 +4,7 @@ import { api } from '../api'
 import { sendToClaude } from '../bridge'
 import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
+import { useMenus } from '../menus'
 import { FileRow } from './CommitPanel'
 import { Icon } from './Icon'
 import { t } from '../i18n'
@@ -14,6 +15,7 @@ export function WipPanel() {
   const { repo, snap, run, diff, openDiff, mergeFile, openMerge, openFile } = useRepo()
   const a = useActions()
   const ui = useUi()
+  const menus = useMenus()
   const st = snap.status
   const [subject, setSubject] = useState(() => sessionStorage.getItem(`msg:${repo}`) ?? '')
   const [body, setBody] = useState('')
@@ -42,10 +44,12 @@ export function WipPanel() {
     }
   }
 
-  const commit = async (): Promise<void> => {
+  /** ⌘⏎ commits what is staged; ⌘⇧⏎ stages everything first (GitKraken "commit all"). */
+  const commit = async (stageAll = false): Promise<void> => {
     const msg = subject.trim() + (body.trim() ? `\n\n${body.trim()}` : '')
     if (!msg.trim()) return ui.toast(t('emptyMessage'), 'error')
-    if (!st.staged.length && !amend) return ui.toast(t('nothingStaged'), 'error')
+    if (stageAll) await run('Stage', ['add', '-A'], { quiet: true })
+    if (!stageAll && !st.staged.length && !amend) return ui.toast(t('nothingStaged'), 'error')
     const args = ['commit', '-F', '-']
     if (amend) args.push('--amend')
     const r = await run(amend ? 'Amend' : 'Commit', args, { input: msg })
@@ -75,7 +79,7 @@ export function WipPanel() {
       { separator: true },
       { label: t('claudeReviewChange'), onClick: () => sendToClaude(`Review my uncommitted changes in ${f.path} (\`git diff -- ${f.path}\`). Point out bugs and risky parts.`) },
       { label: t('copyPath'), onClick: () => navigator.clipboard.writeText(f.path) },
-      ...(f.state !== '?' ? [{ label: t('fileHistory'), onClick: () => openFile(f.path, 'history') }, { label: t('blame'), onClick: () => openFile(f.path, 'blame') }] : []),
+      ...(f.state !== '?' ? [{ separator: true }, ...menus.file(f.path, null, f.state === 'D')] : [{ label: t('m_openInFm'), onClick: () => api.showInFolder(repo, f.path) }]),
       ...(f.state === '?' ? [{ label: t('addIgnore'), onClick: () => addIgnore(f.path) }] : [])
     ])
 
@@ -188,7 +192,7 @@ export function WipPanel() {
             value={subject}
             maxLength={200}
             onChange={(e) => setSubj(e.target.value)}
-            onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && commit()}
+            onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && commit(e.shiftKey)}
           />
           <span className={`subj-len${subject.length > 72 ? ' over' : ''}`}>{subject.length}</span>
         </div>
@@ -198,7 +202,7 @@ export function WipPanel() {
           rows={4}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && commit()}
+          onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && commit(e.shiftKey)}
         />
         <div className="commit-opts">
           <label>
@@ -208,7 +212,7 @@ export function WipPanel() {
             <Icon name="claude" size={12} /> {generating ? t('writing') : t('writeMessage')}
           </button>
         </div>
-        <button className="commit-btn" onClick={commit} disabled={!subject.trim() || (!st.staged.length && !amend)}>
+        <button className="commit-btn" onClick={() => commit()} disabled={!subject.trim() || (!st.staged.length && !amend)}>
           {amend ? t('amend') : st.staged.length ? t('commitN', { n: st.staged.length }) : t('stageToCommit')}
         </button>
       </div>

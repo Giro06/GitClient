@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Tab } from '../App'
 import { lang, setLang, t } from '../i18n'
 import { Icon } from './Icon'
+import { useUi } from '../ui'
 
 interface Props {
   tabs: Tab[]
@@ -10,11 +11,16 @@ interface Props {
   onClose(id: string): void
   onAdd(): void
   onMove(from: number, to: number): void
+  onCloseOthers(id: string): void
+  onCloseRight(id: string): void
+  onReopen(): void
+  canReopen: boolean
 }
 
 const TAB_MIME = 'application/x-gitclient-tab'
 
-export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove }: Props) {
+export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove, onCloseOthers, onCloseRight, onReopen, canReopen }: Props) {
+  const ui = useUi()
   const [over, setOver] = useState<number | null>(null)
   return (
     <div className="tabbar">
@@ -28,6 +34,15 @@ export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove }: Props
               title={tab.repo ?? ''}
               onMouseDown={(e) => e.button === 0 && onSelect(tab.id)}
               onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
+              onContextMenu={(e) =>
+                ui.menu(e, [
+                  { label: t('m_closeTab'), onClick: () => onClose(tab.id) },
+                  { label: t('m_closeOthers'), disabled: tabs.length < 2, onClick: () => onCloseOthers(tab.id) },
+                  { label: t('m_closeRight'), disabled: i === tabs.length - 1, onClick: () => onCloseRight(tab.id) },
+                  { separator: true },
+                  { label: t('m_reopenTab'), hint: '⌘⇧T', disabled: !canReopen, onClick: onReopen }
+                ])
+              }
               draggable
               onDragStart={(e) => e.dataTransfer.setData(TAB_MIME, String(i))}
               onDragOver={(e) => {

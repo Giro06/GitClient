@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiffSource } from '../../../shared/types'
 import { api } from '../api'
 import { sendToClaude } from '../bridge'
-import { buildPatch, parseDiff } from '../diff'
+import { buildPatch, DiffLine, Hunk, pairChanges, parseDiff, splitRows, wordDiff } from '../diff'
+import { getPref, setPref } from '../prefs'
 import { shortHash } from '../format'
 import { useRepo } from '../repo'
 import { useUi } from '../ui'
@@ -18,10 +19,20 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
   // Selected lines per hunk, for partial staging.
   const [sel, setSel] = useState<{ hunk: number; lines: Set<number>; anchor: number } | null>(null)
 
+  // View options are remembered across diffs and restarts (GitKraken: hunk/inline/split, whitespace, wrap).
+  const [mode, setModeState] = useState<'inline' | 'split'>(() => getPref('diffMode', 'inline'))
+  const [ignoreWs, setIgnoreWsState] = useState<boolean>(() => getPref('diffIgnoreWs', false))
+  const [wrap, setWrapState] = useState<boolean>(() => getPref('diffWrap', true))
+  const setMode = (m: 'inline' | 'split'): void => (setModeState(m), setPref('diffMode', m))
+  const setIgnoreWs = (v: boolean): void => (setIgnoreWsState(v), setPref('diffIgnoreWs', v))
+  const setWrap = (v: boolean): void => (setWrapState(v), setPref('diffWrap', v))
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [hunkIdx, setHunkIdx] = useState(0)
+
   const load = useCallback(async () => {
     if (!src) return
-    setText(await api.diff(repo, src))
-  }, [repo, src])
+    setText(await api.diff(repo, src, { ignoreWhitespace: ignoreWs }))
+  }, [repo, src, ignoreWs])
 
   // Reload when the repo changes (stage/unstage elsewhere, external edits).
   useEffect(() => {
@@ -31,7 +42,7 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
   const fd = useMemo(() => (text === null ? null : parseDiff(text)), [text])
   if (!src) return null
 
-  const editable = src.kind !== 'commit' && !(src.kind === 'unstaged' && src.untracked)
+  const editable = (src.kind === 'unstaged' || src.kind === 'staged') && !(src.kind === 'unstaged' && src.untracked) && !ignoreWs
   const fileName = src.path
 
   const apply = async (hunk: number, lines: Set<number> | null, action: 'stage' | 'unstage' | 'discard'): Promise<void> => {
@@ -81,8 +92,25 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
     openDiff(null)
   }
 
+  const jump = (d: 1 | -1): void => {
+    if (!fd?.hunks.length) return
+    const n = (hunkIdx + d + fd.hunks.length) % fd.hunks.length
+    setHunkIdx(n)
+    bodyRef.current?.querySelector(`[data-hunk="${n}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
   const title =
-    src.kind === 'commit' ? `${shortHash(src.hash)}` : src.kind === 'staged' ? 'Staged' : src.untracked ? t('newFile') : 'Unstaged'
+    src.kind === 'commit'
+      ? shortHash(src.hash)
+      : src.kind === 'worktree'
+        ? `${shortHash(src.hash)} → WIP`
+        : src.kind === 'range'
+          ? `${shortHash(src.from)}..${shortHash(src.to)}`
+          : src.kind === 'staged'
+            ? 'Staged'
+            : src.untracked
+              ? t('newFile')
+              : 'Unstaged'
 
   return (
     <div className="diff">
@@ -102,13 +130,13 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
           >
             <Icon name="claude" size={12} /> Claude
           </button>
-          {!embedded && !(src.kind === 'unstaged' && src.untracked) && (
+          {!embedded && !(src.kind === 'unstaged' && src.untracked) && src.kind !== 'range' && (
             <>
               <button className="small-btn" onClick={() => openFile(src.path, 'history')}>{t('history')}</button>
               <button className="small-btn" onClick={() => openFile(src.path, 'blame', src.kind === 'commit' ? src.hash : undefined)}>{t('blame')}</button>
             </>
           )}
-          {src.kind !== 'commit' && (
+          {(src.kind === 'unstaged' || src.kind === 'staged') && (
             <button className="small-btn primary" onClick={fileAction}>
               {src.kind === 'unstaged' ? t('stageFile') : t('unstageFile')}
             </button>
@@ -120,14 +148,36 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
           )}
         </div>
       </div>
-      <div className="diff-body" tabIndex={0} onKeyDown={(e) => !embedded && e.key === 'Escape' && openDiff(null)}>
+      <div className="diff-opts">
+        <div className="seg-tabs">
+          <button className={mode === 'inline' ? 'on' : ''} onClick={() => setMode('inline')}>{t('diffInline')}</button>
+          <button className={mode === 'split' ? 'on' : ''} onClick={() => setMode('split')}>{t('diffSplit')}</button>
+        </div>
+        <label className="chk">
+          <input type="checkbox" checked={ignoreWs} onChange={(e) => setIgnoreWs(e.target.checked)} /> {t('ignoreWhitespace')}
+        </label>
+        <label className="chk">
+          <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> {t('wordWrap')}
+        </label>
+        <span className="diff-stats">
+          {fd && !fd.binary && (
+            <>
+              <span className="plus">+{fd.hunks.reduce((n, h) => n + h.lines.filter((l) => l.kind === 'add').length, 0)}</span>
+              <span className="minus">−{fd.hunks.reduce((n, h) => n + h.lines.filter((l) => l.kind === 'del').length, 0)}</span>
+            </>
+          )}
+        </span>
+        <button className="icon-btn" title={t('prevChange')} disabled={!fd?.hunks.length} onClick={() => jump(-1)}>↑</button>
+        <button className="icon-btn" title={t('nextChange')} disabled={!fd?.hunks.length} onClick={() => jump(1)}>↓</button>
+      </div>
+      <div ref={bodyRef} className={`diff-body${wrap ? ' wrap' : ''}`} tabIndex={0} onKeyDown={(e) => !embedded && e.key === 'Escape' && openDiff(null)}>
         {fd === null && <div className="muted pad">{t('loading')}</div>}
         {fd?.binary && <div className="muted pad">{t('binary')}</div>}
         {fd && !fd.binary && fd.hunks.length === 0 && <div className="muted pad">{t('noChanges')}</div>}
         {fd?.hunks.map((h, hi) => {
           const hasSel = sel?.hunk === hi && sel.lines.size > 0
           return (
-            <div className="hunk" key={hi}>
+            <div className="hunk" key={hi} data-hunk={hi}>
               <div className="hunk-head">
                 <span className="hunk-range">{h.header}</span>
                 {editable && (
@@ -150,27 +200,81 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
                   </span>
                 )}
               </div>
-              <table className="diff-table">
-                <tbody>
-                  {h.lines.map((l, li) => (
-                    <tr
-                      key={li}
-                      className={`dl ${l.kind}${sel?.hunk === hi && sel.lines.has(li) ? ' sel' : ''}${editable && (l.kind === 'add' || l.kind === 'del') ? ' pickable' : ''}`}
-                      onMouseDown={(e) => clickLine(hi, li, e)}
-                    >
-                      <td className="ln">{l.oldNo ?? ''}</td>
-                      <td className="ln">{l.newNo ?? ''}</td>
-                      <td className="sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''}</td>
-                      <td className="code">{l.kind === 'meta' ? <i>{l.text}</i> : l.text || ' '}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {mode === 'split' ? (
+                <SplitHunk h={h} />
+              ) : (
+                <InlineHunk h={h} isSel={(li) => sel?.hunk === hi && sel.lines.has(li)} pickable={editable} onPick={(li, e) => clickLine(hi, li, e)} />
+              )}
             </div>
           )
         })}
         {editable && fd && fd.hunks.length > 0 && <div className="diff-tip muted small">{t('diffTip')}</div>}
       </div>
     </div>
+  )
+}
+
+/** Line text with the changed words of a modified line highlighted. */
+function Code({ line, partner }: { line: DiffLine; partner?: DiffLine }) {
+  if (line.kind === 'meta') return <i>{line.text}</i>
+  if (!partner || (line.kind !== 'add' && line.kind !== 'del')) return <>{line.text || ' '}</>
+  const w = line.kind === 'del' ? wordDiff(line.text, partner.text) : wordDiff(partner.text, line.text)
+  if (!w) return <>{line.text || ' '}</>
+  const segs = line.kind === 'del' ? w.a : w.b
+  return (
+    <>
+      {segs.map((s, i) => (s.changed ? <span key={i} className={line.kind === 'add' ? 'w-add' : 'w-del'}>{s.text}</span> : <span key={i}>{s.text}</span>))}
+    </>
+  )
+}
+
+function InlineHunk({ h, isSel, pickable, onPick }: { h: Hunk; isSel(i: number): boolean; pickable: boolean; onPick(i: number, e: React.MouseEvent): void }) {
+  const pairs = useMemo(() => pairChanges(h), [h])
+  return (
+    <table className="diff-table">
+      <tbody>
+        {h.lines.map((l, li) => (
+          <tr key={li} className={`dl ${l.kind}${isSel(li) ? ' sel' : ''}${pickable && (l.kind === 'add' || l.kind === 'del') ? ' pickable' : ''}`} onMouseDown={(e) => onPick(li, e)}>
+            <td className="ln">{l.oldNo ?? ''}</td>
+            <td className="ln">{l.newNo ?? ''}</td>
+            <td className="sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''}</td>
+            <td className="code">
+              <Code line={l} partner={pairs.has(li) ? h.lines[pairs.get(li)!] : undefined} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function SplitHunk({ h }: { h: Hunk }) {
+  const rows = useMemo(() => splitRows(h), [h])
+  const pairs = useMemo(() => pairChanges(h), [h])
+  const cell = (side: 'left' | 'right', c?: { line: DiffLine; idx: number }) =>
+    c ? (
+      <>
+        <td className="ln">{side === 'left' ? c.line.oldNo ?? '' : c.line.newNo ?? ''}</td>
+        <td className={`code ${c.line.kind}`}>
+          <Code line={c.line} partner={pairs.has(c.idx) ? h.lines[pairs.get(c.idx)!] : undefined} />
+        </td>
+      </>
+    ) : (
+      <>
+        <td className="ln" />
+        <td className="code empty" />
+      </>
+    )
+  return (
+    <table className="diff-table split-table">
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} className="dl">
+            {cell('left', r.left)}
+            {cell('right', r.right)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }

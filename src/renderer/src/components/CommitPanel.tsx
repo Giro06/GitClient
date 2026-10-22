@@ -4,7 +4,7 @@ import { api } from '../api'
 import { fullTime, initials, shortHash } from '../format'
 import { useActions, useRepo } from '../repo'
 import { Icon } from './Icon'
-import { useUi } from '../ui'
+import { useMenus } from '../menus'
 import { t } from '../i18n'
 
 export function FileRow({ f, active, onClick, actions, onContextMenu }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void }) {
@@ -21,7 +21,7 @@ export function FileRow({ f, active, onClick, actions, onContextMenu }: { f: Sta
 
 export function CommitPanel({ hash }: { hash: string }) {
   const { repo, select, diff, openDiff, openFile } = useRepo()
-  const ui = useUi()
+  const menus = useMenus()
   const a = useActions()
   const [d, setD] = useState<CommitDetail | null>(null)
   useEffect(() => {
@@ -77,13 +77,7 @@ export function CommitPanel({ hash }: { hash: string }) {
             f={f}
             active={isActive(f.path)}
             onClick={() => openDiff({ kind: 'commit', hash: d.hash, parent: d.parents[0], path: f.path })}
-            onContextMenu={(e) =>
-              ui.menu(e, [
-                { label: t('fileHistory'), onClick: () => openFile(f.path, 'history') },
-                { label: t('blameHere'), disabled: f.state === 'D', onClick: () => openFile(f.path, 'blame', d.hash) },
-                { label: t('copyPath'), onClick: () => navigator.clipboard.writeText(f.path) }
-              ])
-            }
+            onContextMenu={(e) => menus.open(e, menus.file(f.path, d.hash, f.state === 'D'))}
           />
         ))}
       </div>

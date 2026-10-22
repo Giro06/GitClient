@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
-  const { snap, busy, run, undo } = useRepo()
+  const { snap, busy, run, undo, active } = useRepo()
   const a = useActions()
   const ui = useUi()
   const st = snap.status
@@ -25,6 +25,20 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
   useEffect(() => {
     api.recentRepos().then(setRecent)
   }, [snap.path])
+
+  // Keyboard shortcuts dispatched by the repo view (⌘L, ⌘B, ⌘⇧S, ⌘⇧U).
+  useEffect(() => {
+    if (!active) return
+    const h = (e: Event): void => {
+      const what = (e as CustomEvent<string>).detail
+      if (what === 'fetch') a.fetch()
+      else if (what === 'branch') a.createBranch()
+      else if (what === 'stageAll') a.stageAll()
+      else if (what === 'unstageAll') a.unstageAll()
+    }
+    window.addEventListener('gc-action', h)
+    return () => window.removeEventListener('gc-action', h)
+  })
 
   const repoMenu = (e: React.MouseEvent): void => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()

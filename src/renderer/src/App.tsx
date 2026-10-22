@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DiffSource, RepoSnapshot } from '../../shared/types'
+import type { DiffSource, GitResult, GraphFilter, RepoSnapshot } from '../../shared/types'
 import { api } from './api'
 import { onClaudeSend } from './bridge'
 import { CommitPanel } from './components/CommitPanel'
+import { ComparePanel, MultiPanel } from './components/MultiPanel'
+import { Palette } from './components/Palette'
+import { RebasePanel } from './components/RebasePanel'
+import { ShortcutsModal } from './components/ShortcutsModal'
 import { DiffView } from './components/DiffView'
 import { FileView } from './components/FileView'
 import { GraphView } from './components/GraphView'
@@ -18,7 +22,7 @@ import { explainGitError } from './gitErrors'
 import { getPref, setPref } from './prefs'
 import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
 import { t } from './i18n'
-import { FileViewState, RepoContext, Selection } from './repo'
+import { FileViewState, Layout, RebasePlan, RepoContext, Selection } from './repo'
 import { ToastAction, UiProvider, useUi } from './ui'
 
 export interface Tab {
@@ -70,8 +74,11 @@ function Shell() {
       const tab = { id: newId(), repo }
       return { tabs: [...s.tabs, tab], active: tab.id }
     })
+  const closedRef = useRef<(string | null)[]>([])
   const closeTab = (id: string): void =>
     setState((s) => {
+      const closing = s.tabs.find((x) => x.id === id)
+      if (closing) closedRef.current.push(closing.repo)
       const i = s.tabs.findIndex((x) => x.id === id)
       const rest = s.tabs.filter((x) => x.id !== id)
       if (!rest.length) {
@@ -86,6 +93,27 @@ function Shell() {
       if (existing) return { tabs: s.tabs.filter((x) => x.id !== id), active: existing.id }
       return { ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, repo } : x)) }
     })
+  const closeOthers = (id: string): void =>
+    setState((s) => {
+      s.tabs.filter((x) => x.id !== id).forEach((x) => closedRef.current.push(x.repo))
+      return { tabs: s.tabs.filter((x) => x.id === id), active: id }
+    })
+  const closeRight = (id: string): void =>
+    setState((s) => {
+      const i = s.tabs.findIndex((x) => x.id === id)
+      s.tabs.slice(i + 1).forEach((x) => closedRef.current.push(x.repo))
+      const tabs = s.tabs.slice(0, i + 1)
+      return { tabs, active: tabs.some((x) => x.id === s.active) ? s.active : id }
+    })
+  const reopenClosed = (): void => {
+    if (!closedRef.current.length) return
+    const repo = closedRef.current.pop()!
+    if (repo) addTab(repo)
+    else setState((s) => {
+      const tab = { id: newId(), repo: null }
+      return { tabs: [...s.tabs, tab], active: tab.id }
+    })
+  }
   const moveTab = (from: number, to: number): void =>
     setState((s) => {
       const list = [...s.tabs]
@@ -98,9 +126,12 @@ function Shell() {
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
       const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key === 't') {
+      if (mod && !e.shiftKey && e.key === 't') {
         e.preventDefault()
         addTab()
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        reopenClosed()
       } else if (mod && e.key === 'w') {
         e.preventDefault()
         closeTab(active)
@@ -116,7 +147,18 @@ function Shell() {
 
   return (
     <div className="shell">
-      <TabBar tabs={tabs} active={active} onSelect={setActive} onClose={closeTab} onAdd={() => addTab()} onMove={moveTab} />
+      <TabBar
+        tabs={tabs}
+        active={active}
+        onSelect={setActive}
+        onClose={closeTab}
+        onAdd={() => addTab()}
+        onMove={moveTab}
+        onCloseOthers={closeOthers}
+        onCloseRight={closeRight}
+        onReopen={reopenClosed}
+        canReopen={closedRef.current.length > 0}
+      />
       {/* Inactive tabs stay mounted so their terminals and state survive tab switches. */}
       {tabs.map((tab) => (
         <div key={tab.id} className="tab-page" style={{ display: tab.id === active ? 'flex' : 'none' }}>
@@ -158,14 +200,36 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const [termOpen, setTermOpen] = useState(!!saved.termOpen)
   const [termHeight, setTermHeight] = useState(saved.termHeight ?? 300)
   useEffect(() => setPref(`repo:${repo}`, { termOpen, termHeight }), [repo, termOpen, termHeight])
+  // Graph filter (hide / solo) per repo; layout (panels, columns) for the whole app.
+  const [filter, setFilterState] = useState<GraphFilter>(() => getPref<GraphFilter>(`filter:${repo}`, { hidden: [], solo: [] }))
+  const setFilter = (f: GraphFilter): void => {
+    setFilterState(f)
+    setPref(`filter:${repo}`, f)
+  }
+  const [layout, setLayoutState] = useState<Layout>(() => getPref<Layout>('layout', { sidebar: true, right: true, columns: { author: true, date: true, sha: true } }))
+  const setLayout = (l: Layout): void => {
+    setLayoutState(l)
+    setPref('layout', l)
+  }
+  const [rebasePlan, setRebasePlan] = useState<RebasePlan | null>(null)
+  const [palette, setPalette] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
   const loadSeq = useRef(0)
   const activeRef = useRef(active)
   activeRef.current = active
 
+  const snapRef = useRef<RepoSnapshot | null>(null)
+  snapRef.current = snap
+  const filterRef = useRef(filter)
+  filterRef.current = filter
+  useEffect(() => {
+    if (snapRef.current) refresh()
+  }, [filter]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const refresh = useCallback(async () => {
     const seq = ++loadSeq.current
     try {
-      const s = await api.snapshot(repo)
+      const s = await api.snapshot(repo, filterRef.current)
       if (seq === loadSeq.current) setSnap(s)
     } catch (e) {
       ui.toast(t('repoReadFailed', { e: String(e) }), 'error')
@@ -191,8 +255,6 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   // Any "ask Claude" action opens this tab's terminal panel (only the visible tab reacts).
   useEffect(() => onClaudeSend(() => activeRef.current && setTermOpen(true)), [])
 
-  const snapRef = useRef<RepoSnapshot | null>(null)
-  snapRef.current = snap
 
   // Undo / redo stacks for this repo (in memory; a fresh session starts empty).
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
@@ -227,6 +289,18 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     },
     [repo, refresh, ui]
   )
+
+  /** Record undo for an operation that does not go through run() (scripted interactive rebases). */
+  const track = async (label: string, fn: () => Promise<GitResult>): Promise<GitResult> => {
+    setBusy(label)
+    const before = await captureState(gitFn)
+    const r = await fn()
+    const after = await captureState(gitFn)
+    if (!sameState(before, after)) pushUndo({ label, kind: 'refs', before, after })
+    setBusy(null)
+    await refresh()
+    return r
+  }
 
   /** Run a destructive discard with a backup of the uncommitted work, so Undo can bring it back. */
   const discard = async (label: string, untracked: string[], fn: () => Promise<void>): Promise<void> => {
@@ -265,21 +339,46 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     await refresh()
   }
 
-  // ⌘Z / ⌘⇧Z (Ctrl on Windows) when not typing in a field.
+  // GitKraken key bindings (⌘ on mac, Ctrl elsewhere). Typing in a field or the terminal wins, except
+  // for the few bindings that make sense there (commit, palette).
   useEffect(() => {
     if (!active) return
     const key = (e: KeyboardEvent): void => {
       const el = document.activeElement as HTMLElement | null
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.closest('.xterm'))) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.closest('.xterm'))
+      if (document.querySelector('.modal-backdrop, .menu-backdrop')) return
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      const go = (fn: () => void): void => {
         e.preventDefault()
-        if (e.shiftKey) redo()
-        else undo()
+        fn()
       }
+      if (mod && e.shiftKey && k === 'p') return go(() => setPalette(true))
+      if (mod && e.shiftKey && k === 'o') return go(() => setPalette(true))
+      if (mod && (k === '=' || k === '+')) return go(() => api.zoom(1))
+      if (mod && k === '-') return go(() => api.zoom(-1))
+      if (mod && k === '0') return go(() => api.zoom(0))
+      if (typing) return
+      if (mod && k === 'z') return go(() => (e.shiftKey ? redo() : undo()))
+      if (mod && k === 'y') return go(() => redo())
+      if (mod && k === 'j') return go(() => setLayout({ ...layoutRef.current, sidebar: !layoutRef.current.sidebar }))
+      if (mod && k === 'k') return go(() => setLayout({ ...layoutRef.current, right: !layoutRef.current.right }))
+      if (mod && k === '/') return go(() => setShortcuts(true))
+      if (mod && k === 'f') return go(() => document.querySelector<HTMLInputElement>('.tab-page:not([style*="none"]) .g-search input')?.focus())
+      if (mod && e.shiftKey && k === 'm') return go(() => {
+        setSelection({ kind: 'wip' })
+        setTimeout(() => document.querySelector<HTMLInputElement>('.tab-page:not([style*="none"]) .commit-subject')?.focus(), 50)
+      })
+      if (mod && !e.shiftKey && k === 'l') return go(() => window.dispatchEvent(new CustomEvent('gc-action', { detail: 'fetch' })))
+      if (mod && !e.shiftKey && k === 'b') return go(() => window.dispatchEvent(new CustomEvent('gc-action', { detail: 'branch' })))
+      if (mod && e.shiftKey && k === 's') return go(() => window.dispatchEvent(new CustomEvent('gc-action', { detail: 'stageAll' })))
+      if (mod && e.shiftKey && k === 'u') return go(() => window.dispatchEvent(new CustomEvent('gc-action', { detail: 'unstageAll' })))
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
 
   /** Friendly message + one-click fix for common git failures; raw stderr stays visible underneath. */
   const reportError = (label: string, raw: string): void => {
@@ -349,14 +448,43 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   }
 
   return (
-    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, fileView, openFile, refresh, busy, run, reportError, discard, undo: { undo, redo, canUndo: undoStack.at(-1)?.label ?? null, canRedo: redoStack.at(-1)?.label ?? null } }}>
+    <RepoContext.Provider
+      value={{
+        repo,
+        snap,
+        active,
+        selection,
+        select: setSelection,
+        diff,
+        openDiff,
+        mergeFile,
+        openMerge,
+        fileView,
+        openFile,
+        refresh,
+        busy,
+        run,
+        track,
+        reportError,
+        discard,
+        undo: { undo, redo, canUndo: undoStack.at(-1)?.label ?? null, canRedo: redoStack.at(-1)?.label ?? null },
+        filter,
+        setFilter,
+        rebasePlan,
+        openRebase: setRebasePlan,
+        layout,
+        setLayout
+      }}
+    >
       <div className="app">
         <Toolbar onClose={onClose} onSwitch={onOpenRepo} termOpen={termOpen} toggleTerm={() => setTermOpen((o) => !o)} />
         <div className="main">
-          <Sidebar />
+          {layout.sidebar && <Sidebar />}
           <div className="center">
             <div className="center-top">
-              {mergeFile ? (
+              {rebasePlan ? (
+                <RebasePanel key={`${rebasePlan.onto}:${rebasePlan.branch}`} />
+              ) : mergeFile ? (
                 <MergeTool key={mergeFile} path={mergeFile} />
               ) : fileView ? (
                 <FileView key={fileView.path} />
@@ -368,9 +496,23 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
             </div>
             <TerminalPanel open={termOpen} height={termHeight} setHeight={setTermHeight} onClose={() => setTermOpen(false)} />
           </div>
-          <div className="right">{selection?.kind === 'wip' ? <WipPanel /> : selection?.kind === 'commit' ? <CommitPanel hash={selection.hash} /> : null}</div>
+          {layout.right && (
+            <div className="right">
+              {selection?.kind === 'wip' ? (
+                <WipPanel />
+              ) : selection?.kind === 'commit' ? (
+                <CommitPanel hash={selection.hash} />
+              ) : selection?.kind === 'multi' ? (
+                <MultiPanel hashes={selection.hashes} />
+              ) : selection?.kind === 'compare' ? (
+                <ComparePanel hash={selection.hash} />
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
+      {palette && <Palette onClose={() => setPalette(false)} onOpenRepo={onOpenRepo} toggleTerm={() => setTermOpen((o) => !o)} />}
+      {shortcuts && <ShortcutsModal onClose={() => setShortcuts(false)} />}
     </RepoContext.Provider>
   )
 }

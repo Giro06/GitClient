@@ -26,19 +26,19 @@ Source: GitKraken Desktop help-center topic list and feature pages (October 2026
 | # | Feature | GitKraken | Priority | Notes |
 |---|---|---|---|---|
 | 1 | ✅ Undo / redo git actions | ✅ | done | reflog-based: commit, amend, reset, checkout, branch delete, discard |
-| 2 | Interactive rebase (reorder, squash, fixup, reword, drop) | ✅ | P1 | also "squash selected commits", "reword older commit" |
+| 2 | Interactive rebase (reorder, squash, fixup, reword, drop) | ✅ | done | also "squash selected commits", "reword older commit" |
 | 3 | ✅ File history + blame | ✅ | done | from file rows and diff header; Claude "why is this line here" |
-| 4 | Command palette + keyboard shortcuts | ✅ | P1 | ⌘P actions, ⌘⇧P repos/branches |
-| 5 | Diff: side-by-side, syntax highlight, word-level changes, ignore whitespace | ✅ | P1 | biggest readability gap after the graph |
+| 4 | Command palette + keyboard shortcuts | ✅ | done | ⌘P actions, ⌘⇧P repos/branches |
+| 5 | Diff: side-by-side, syntax highlight, word-level changes, ignore whitespace | ✅ | done | biggest readability gap after the graph |
 | 6 | Pull requests (GitHub): list, create, checkout, open | ✅ | P1 | uses the signed-in account's token |
 | 7 | Search by file path and code change (`-S`/`-G`), filter authors / hide merges | ✅ | P2 | |
-| 8 | Hide / solo branches, show only current branch, hide remotes | ✅ | P2 | persistent version of hover focus |
-| 9 | Compare two commits / branch vs branch | ✅ | P2 | multi-select in graph |
+| 8 | Hide / solo branches, show only current branch, hide remotes | ✅ | done | persistent version of hover focus |
+| 9 | Compare two commits / branch vs branch | ✅ | done | multi-select in graph |
 | 10 | Git LFS: status, locks, pointer files | ✅ | P2 | Unity repos |
 | 11 | Image diff | ✅ | P2 | textures/sprites |
 | 12 | Worktrees | ✅ | P2 | fits Claude Code agents working in parallel |
 | 13 | Auto-fetch on interval | ✅ | P2 | |
-| 14 | Remotes: add / remove / rename / fork upstream | ✅ | P2 | |
+| 14 | Remotes: add / remove / rename / fork upstream | ✅ | done | |
 | 15 | Activity log (commands run, output) | ✅ | P2 | |
 | 16 | Submodules | ✅ | P3 | |
 | 17 | Commit signing (GPG/SSH) | ✅ | P3 | git already signs if configured |

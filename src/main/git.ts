@@ -4,7 +4,10 @@ import { basename, join } from 'node:path'
 import type {
   Commit,
   CommitDetail,
+  DiffOptions,
   DiffSource,
+  GraphFilter,
+  RebaseStep,
   FileState,
   BlameLine,
   FileHistoryEntry,
@@ -22,12 +25,12 @@ const US = '\x1f' // field separator
 const RS = '\x1e' // record separator
 const LOG_LIMIT = 3000
 
-export function git(cwd: string, args: string[], input?: string): Promise<GitResult> {
+export function git(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<GitResult> {
   return new Promise((resolve) => {
     const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args], {
       cwd,
       // Never block on an interactive credential prompt; credential helpers still work.
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LANG: 'en_US.UTF-8' },
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LANG: 'en_US.UTF-8', ...extraEnv },
       windowsHide: true
     })
     const out: Buffer[] = []
@@ -57,8 +60,10 @@ export async function repoRoot(path: string): Promise<string> {
   return (await gitOut(path, ['rev-parse', '--show-toplevel'])).trim() || path
 }
 
-async function log(repo: string, hasHead: boolean): Promise<Commit[]> {
-  const args = ['log', '--exclude=refs/stash', '--all', '--date-order', `-n${LOG_LIMIT}`, `--format=%H${US}%P${US}%an${US}%ae${US}%at${US}%s${RS}`]
+async function log(repo: string, hasHead: boolean, filter?: GraphFilter): Promise<Commit[]> {
+  // Solo: only the chosen refs' history. Hidden: everything except those refs (unless reachable otherwise).
+  const revs = filter?.solo.length ? filter.solo : ['--exclude=refs/stash', ...(filter?.hidden ?? []).map((r) => `--exclude=${r}`), '--all']
+  const args = ['log', ...revs, '--date-order', `-n${LOG_LIMIT}`, `--format=%H${US}%P${US}%an${US}%ae${US}%at${US}%s${RS}`, '--']
   // `--all` already includes HEAD; on an unborn branch with no refs log fails, so bail early.
   if (!hasHead) {
     const anyRef = (await gitOut(repo, ['for-each-ref', '--count=1'])).trim()
@@ -192,10 +197,10 @@ export async function identity(repo: string): Promise<Identity> {
   return { name: name.trim(), email: email.trim(), profile: profile.trim() || null, remoteUrl: remoteUrl || null }
 }
 
-export async function snapshot(repo: string): Promise<RepoSnapshot> {
+export async function snapshot(repo: string, filter?: GraphFilter): Promise<RepoSnapshot> {
   const st = await status(repo)
   const [commits, refList, stashList, ident, remotes] = await Promise.all([
-    log(repo, st.head !== null),
+    log(repo, st.head !== null, filter),
     refs(repo),
     stashes(repo),
     identity(repo),
@@ -252,8 +257,10 @@ export async function commitDetail(repo: string, hash: string): Promise<CommitDe
   }
 }
 
-export async function diff(repo: string, src: DiffSource): Promise<string> {
-  const common = ['--no-ext-diff', '-M']
+export async function diff(repo: string, src: DiffSource, opts: DiffOptions = {}): Promise<string> {
+  const common = ['--no-ext-diff', '-M', ...(opts.ignoreWhitespace ? ['-w'] : [])]
+  if (src.kind === 'worktree') return gitOut(repo, ['diff', ...common, src.hash, '--', src.path])
+  if (src.kind === 'range') return gitOut(repo, ['diff', ...common, src.from, src.to, '--', src.path])
   if (src.kind === 'staged') return gitOut(repo, ['diff', '--cached', ...common, '--', src.path])
   if (src.kind === 'unstaged') {
     if (src.untracked) {
@@ -335,6 +342,54 @@ export function parseBlame(raw: string): BlameLine[] {
 
 export async function blame(repo: string, path: string, rev?: string): Promise<BlameLine[]> {
   return parseBlame(await gitOut(repo, ['blame', '--porcelain', '-M', '-C', ...(rev ? [rev] : []), '--', path]))
+}
+
+export async function changedFiles(repo: string, from: string, to: string | null): Promise<StatusFile[]> {
+  return parseNameStatus(await gitOut(repo, ['diff', '-z', '--name-status', '-M', from, ...(to ? [to] : [])]))
+}
+
+/** Commits a `rebase -i onto [branch]` would replay, oldest first (merges are skipped, as git does). */
+export async function rebaseTodo(repo: string, onto: string, branch = 'HEAD'): Promise<Commit[]> {
+  const raw = await gitOut(repo, ['log', '--reverse', '--no-merges', `--format=%H${US}%P${US}%an${US}%ae${US}%at${US}%s${RS}`, `${onto}..${branch}`])
+  return raw
+    .split(RS)
+    .map((r) => r.replace(/^\n/, ''))
+    .filter(Boolean)
+    .map((line) => {
+      const [hash, parents, author, email, date, subject] = line.split(US)
+      return { hash, parents: parents ? parents.split(' ') : [], author, email, date: Number(date), subject }
+    })
+}
+
+/**
+ * Non-interactive `git rebase -i`: our todo replaces git's (via GIT_SEQUENCE_EDITOR), squash messages are
+ * accepted as git combines them, and rewords are done with an `exec git commit --amend` after the pick.
+ * `editorScript` is a tiny node script (see main/index.ts) that copies a file over git's todo / leaves it.
+ */
+export async function rebaseInteractive(
+  repo: string,
+  onto: string,
+  steps: RebaseStep[],
+  tools: { node: string; script: string; tmpDir: string }
+): Promise<GitResult> {
+  const { writeFileSync } = await import('node:fs')
+  const q = (s: string): string => `"${s.replace(/\\/g, '/').replace(/"/g, '\\"')}"`
+  const lines: string[] = []
+  steps.forEach((s, i) => {
+    if (s.action === 'reword') {
+      const msgFile = join(tools.tmpDir, `reword-${i}.txt`)
+      writeFileSync(msgFile, s.message ?? '')
+      lines.push(`pick ${s.hash}`, `exec git commit --amend --only --allow-empty -F ${q(msgFile)}`)
+    } else lines.push(`${s.action} ${s.hash}`)
+  })
+  const todo = join(tools.tmpDir, 'todo.txt')
+  writeFileSync(todo, lines.join('\n') + '\n')
+  const editor = (mode: string): string => `${q(tools.node)} ${q(tools.script)} ${mode}`
+  return git(repo, ['rebase', '-i', onto], undefined, {
+    ELECTRON_RUN_AS_NODE: '1',
+    GIT_SEQUENCE_EDITOR: `${editor('copy')} ${q(todo)}`,
+    GIT_EDITOR: editor('keep')
+  })
 }
 
 export type { StatusFile }

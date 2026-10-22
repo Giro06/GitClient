@@ -163,6 +163,29 @@ export type DiffSource =
   | { kind: 'unstaged'; path: string; untracked?: boolean }
   | { kind: 'staged'; path: string }
   | { kind: 'commit'; hash: string; parent?: string; path: string }
+  /** a commit against the working directory */
+  | { kind: 'worktree'; hash: string; path: string }
+  /** between two commits (from -> to) */
+  | { kind: 'range'; from: string; to: string; path: string }
+
+export interface DiffOptions {
+  ignoreWhitespace?: boolean
+}
+
+/** Branches hidden from the graph, or the only ones shown (solo). Full ref names. */
+export interface GraphFilter {
+  hidden: string[]
+  solo: string[]
+}
+
+export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop'
+
+export interface RebaseStep {
+  action: RebaseAction
+  hash: string
+  /** new message for 'reword' */
+  message?: string
+}
 
 export interface GitResult {
   ok: boolean
@@ -175,9 +198,16 @@ export interface Api {
   pickDirectory(): Promise<string | null>
   recentRepos(): Promise<string[]>
   removeRecent(path: string): Promise<void>
-  snapshot(repo: string): Promise<RepoSnapshot>
+  snapshot(repo: string, filter?: GraphFilter): Promise<RepoSnapshot>
   commitDetail(repo: string, hash: string): Promise<CommitDetail>
-  diff(repo: string, src: DiffSource): Promise<string>
+  diff(repo: string, src: DiffSource, opts?: DiffOptions): Promise<string>
+  /** Files changed between `from` and `to` (null = working directory). */
+  changedFiles(repo: string, from: string, to: string | null): Promise<StatusFile[]>
+  /** Commits that `git rebase -i onto` would replay, oldest first. */
+  rebaseTodo(repo: string, onto: string, branch?: string): Promise<Commit[]>
+  rebaseInteractive(repo: string, onto: string, steps: RebaseStep[]): Promise<GitResult>
+  showInFolder(repo: string, path: string): void
+  zoom(step: 1 | -1 | 0): void
   fileHistory(repo: string, path: string): Promise<FileHistoryEntry[]>
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */

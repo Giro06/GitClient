@@ -7,7 +7,8 @@ import { useActions, useRepo } from '../repo'
 import { getPref, setPref } from '../prefs'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
-import { DRAG_MIME, useRefMenu } from './Sidebar'
+import { DRAG_MIME } from './Sidebar'
+import { useMenus } from '../menus'
 import { t } from '../i18n'
 
 const ROW_H = 30
@@ -44,6 +45,11 @@ interface RowProps {
   focus: 'none' | 'in' | 'out'
   trunk: string | null
   onFocus(name: string | null): void
+  /** click with modifiers: plain = select, ⌘/Ctrl = toggle, Shift = range */
+  onPick(hash: string, e: React.MouseEvent): void
+  /** all selected hashes when this row is part of a multi-selection */
+  multi: string[] | null
+  cols: { author: boolean; date: boolean; sha: boolean }
 }
 
 /** Author -> stable hue, so the same person's avatar looks the same everywhere. */
@@ -54,11 +60,10 @@ function authorHue(name: string): number {
 }
 
 
-const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount, ghost, focus, trunk, onFocus }: RowProps) {
-  const { select, run } = useRepo()
+const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW, dirtyCount, ghost, focus, trunk, onFocus, onPick, multi, cols }: RowProps) {
   const a = useActions()
   const ui = useUi()
-  const refMenu = useRefMenu()
+  const menus = useMenus()
   const [over, setOver] = useState(false)
   const isWip = c.hash === WIP
   const color = PALETTE[g.color]
@@ -73,37 +78,8 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
       ])
       return
     }
-    // Like GitKraken: on a branch tip, the branch's own actions (merge, rebase, push, ...) come first.
-    const locals = refs.filter((r) => r.kind === 'head')
-    const primary = locals.find((r) => r.isCurrent) ?? locals[0] ?? refs.find((r) => r.kind === 'remote')
-    const others = refs.filter((r) => r.kind !== 'tag' && r !== primary && !r.isCurrent)
-    // A remote twin of a local branch on the same commit adds nothing to check out.
-    const localNames = new Set(locals.map((r) => r.name))
-    const checkoutOthers = others.filter((r) => !(r.kind === 'remote' && localNames.has(r.name.split('/').slice(1).join('/'))))
-    ui.menu(e, [
-      ...(primary ? [...refMenu(primary), { separator: true }] : []),
-      ...checkoutOthers.map((r) => ({ label: `${t('checkout')} ${r.name}`, onClick: () => a.checkoutBranch(r) })),
-      { label: t('checkoutThis'), onClick: () => run('Checkout', ['switch', '--detach', c.hash]) },
-      { label: t('branchHere'), onClick: () => a.createBranch(c.hash) },
-      { label: t('createTag'), onClick: () => a.createTag(c.hash) },
-      { separator: true },
-      { label: t('cherryPick'), disabled: isHead, onClick: () => run('Cherry-pick', ['cherry-pick', ...(isMerge ? ['-m', '1'] : []), c.hash]) },
-      { label: t('revert'), onClick: () => run('Revert', ['revert', '--no-edit', ...(isMerge ? ['-m', '1'] : []), c.hash]) },
-      { label: t('resetHere', { cur: a.current ?? 'HEAD' }), hint: 'soft / mixed / hard', onClick: () => resetMenu(e) },
-      { separator: true },
-      { label: t('claudeExplain'), onClick: () => a.askClaudeCommit(c.hash) },
-      { label: t('claudeReview'), onClick: () => a.reviewClaudeCommit(c.hash) },
-      { separator: true },
-      { label: t('copySha'), hint: shortHash(c.hash), onClick: () => navigator.clipboard.writeText(c.hash) },
-      { label: t('copyMessage'), onClick: () => navigator.clipboard.writeText(c.subject) }
-    ])
+    menus.open(e, menus.commit(c, refs, multi))
   }
-  const resetMenu = (e: React.MouseEvent): void =>
-    ui.menu(e, [
-      { label: t('resetSoft'), onClick: () => a.reset(c.hash, 'soft') },
-      { label: t('resetMixed'), onClick: () => a.reset(c.hash, 'mixed') },
-      { label: t('resetHard'), danger: true, onClick: () => a.reset(c.hash, 'hard') }
-    ])
 
   // Merge local + remote refs with the same branch name into one pill.
   const pills = useMemo(() => {
@@ -125,7 +101,7 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
     <div
       className={`g-row${selected ? ' selected' : ''}${isHead ? ' head' : ''}${dim ? ' dim' : ''}${over ? ' drop' : ''}${isWip ? ' wip' : ''}${focus === 'out' ? ' unfocused' : focus === 'in' ? ' focused' : ''}`}
       style={{ height: ROW_H, ['--lane' as string]: color }}
-      onClick={() => select(isWip ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })}
+      onClick={(e) => onPick(c.hash, e)}
       onDoubleClick={() => !isWip && refs.find((r) => r.kind === 'head' && !r.isCurrent) && a.checkoutBranch(refs.find((r) => r.kind === 'head')!)}
       onContextMenu={commitMenu}
       onDragOver={(e) => {
@@ -159,7 +135,7 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
               }}
               onContextMenu={(e) => {
                 e.stopPropagation()
-                ui.menu(e, refMenu(r))
+                menus.open(e, menus.branch(r))
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation()
@@ -228,9 +204,9 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
           c.subject
         )}
       </div>
-      <div className="g-author">{isWip ? '' : c.author}</div>
-      <div className="g-date" title={isWip ? '' : fullTime(c.date)}>{isWip ? '' : relTime(c.date)}</div>
-      <div className="g-sha">{isWip ? '' : shortHash(c.hash)}</div>
+      {cols.author && <div className="g-author">{isWip ? '' : c.author}</div>}
+      {cols.date && <div className="g-date" title={isWip ? '' : fullTime(c.date)}>{isWip ? '' : relTime(c.date)}</div>}
+      {cols.sha && <div className="g-sha">{isWip ? '' : shortHash(c.hash)}</div>}
     </div>
   )
 })
@@ -250,7 +226,8 @@ function MergeSubject({ subject, trunk }: { subject: string; trunk: string | nul
 }
 
 export function GraphView() {
-  const { snap, selection, select } = useRepo()
+  const { snap, selection, select, layout: uiLayout, setLayout, filter, setFilter } = useRepo()
+  const ui = useUi()
   const st = snap.status
   const dirtyCount = st.staged.length + st.unstaged.length + st.conflicted.length
   const scroller = useRef<HTMLDivElement>(null)
@@ -318,11 +295,46 @@ export function GraphView() {
     return () => ro.disconnect()
   }, [])
 
+  const multi = selection?.kind === 'multi' ? selection.hashes : null
+  const multiSet = useMemo(() => new Set(multi ?? []), [multi])
   const selIndex = useMemo(() => {
     if (!selection) return -1
     if (selection.kind === 'wip') return commits[0]?.hash === WIP ? 0 : -1
+    if (selection.kind === 'multi') return commits.findIndex((c) => c.hash === selection.hashes[0])
     return commits.findIndex((c) => c.hash === selection.hash)
   }, [selection, commits])
+
+  // ⌘/Ctrl-click toggles a commit in a multi-selection, Shift-click selects a range (GitKraken).
+  const onPick = useCallback(
+    (hash: string, e: React.MouseEvent) => {
+      if (hash === WIP) return select({ kind: 'wip' })
+      const curHashes = selection?.kind === 'multi' ? selection.hashes : selection?.kind === 'commit' ? [selection.hash] : []
+      const order = (hs: string[]): string[] => commits.filter((c) => hs.includes(c.hash)).map((c) => c.hash)
+      if (e.metaKey || e.ctrlKey) {
+        const next = curHashes.includes(hash) ? curHashes.filter((h) => h !== hash) : [...curHashes, hash]
+        if (next.length === 0) return select(null)
+        return select(next.length === 1 ? { kind: 'commit', hash: next[0] } : { kind: 'multi', hashes: order(next) })
+      }
+      if (e.shiftKey && curHashes.length) {
+        const a = commits.findIndex((c) => c.hash === curHashes[0])
+        const b = commits.findIndex((c) => c.hash === hash)
+        const range = commits.slice(Math.min(a, b), Math.max(a, b) + 1).filter((c) => c.hash !== WIP).map((c) => c.hash)
+        return select(range.length === 1 ? { kind: 'commit', hash } : { kind: 'multi', hashes: range })
+      }
+      select({ kind: 'commit', hash })
+    },
+    [selection, commits, select]
+  )
+
+  const headerMenu = (e: React.MouseEvent): void => {
+    const cols = uiLayout.columns
+    const toggle = (k: keyof typeof cols): void => setLayout({ ...uiLayout, columns: { ...cols, [k]: !cols[k] } })
+    ui.menu(e, [
+      { label: `${cols.author ? '✓ ' : '   '}${t('colAuthorLabel')}`, onClick: () => toggle('author') },
+      { label: `${cols.date ? '✓ ' : '   '}${t('colDateLabel')}`, onClick: () => toggle('date') },
+      { label: `${cols.sha ? '✓ ' : '   '}SHA`, onClick: () => toggle('sha') }
+    ])
+  }
 
   // Keep the selected row in view when selection comes from elsewhere (sidebar, keyboard).
   useEffect(() => {
@@ -334,9 +346,12 @@ export function GraphView() {
   }, [selIndex])
 
   const onKey = (e: React.KeyboardEvent): void => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const down = e.key === 'ArrowDown' || e.key === 'j'
+    const up = e.key === 'ArrowUp' || e.key === 'k'
+    if (!down && !up) return
     e.preventDefault()
-    const n = Math.max(0, Math.min(commits.length - 1, selIndex + (e.key === 'ArrowDown' ? 1 : -1)))
+    const n = Math.max(0, Math.min(commits.length - 1, selIndex + (down ? 1 : -1)))
     const c = commits[n]
     if (c) select(c.hash === WIP ? { kind: 'wip' } : { kind: 'commit', hash: c.hash })
   }
@@ -379,7 +394,16 @@ export function GraphView() {
 
   return (
     <div className="graph" tabIndex={0} onKeyDown={onKey}>
-      <div className="g-head">
+      {(filter.hidden.length > 0 || filter.solo.length > 0) && (
+        <div className="filter-bar">
+          <Icon name={filter.solo.length ? 'branch' : 'eyeoff'} size={12} />
+          {filter.solo.length
+            ? t('soloing', { names: filter.solo.map((x) => x.replace(/^refs\/(heads|remotes)\//, '')).join(', ') })
+            : t('hiddenN', { n: filter.hidden.length })}
+          <button className="small-btn" onClick={() => setFilter({ hidden: [], solo: [] })}>{t('showAll')}</button>
+        </div>
+      )}
+      <div className="g-head" onContextMenu={headerMenu}>
         <div style={{ width: refsW }} className="gh-cell">
           {t('colRefs')}
           <span className="col-resize" onMouseDown={startResize} />
@@ -402,9 +426,12 @@ export function GraphView() {
             {matches && <span className="g-search-n">{matches.size}</span>}
           </div>
         </div>
-        <div className="gh-cell g-author">{t('colAuthor')}</div>
-        <div className="gh-cell g-date">{t('colDate')}</div>
-        <div className="gh-cell g-sha">SHA</div>
+        {uiLayout.columns.author && <div className="gh-cell g-author">{t('colAuthor')}</div>}
+        {uiLayout.columns.date && <div className="gh-cell g-date">{t('colDate')}</div>}
+        {uiLayout.columns.sha && <div className="gh-cell g-sha">SHA</div>}
+        <button className="icon-btn gh-cols" title={t('columnSettings')} onClick={headerMenu}>
+          <Icon name="columns" size={13} />
+        </button>
       </div>
       <div className="g-body" ref={scroller} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
         <div style={{ height: commits.length * ROW_H, position: 'relative' }}>
@@ -418,7 +445,7 @@ export function GraphView() {
                   g={rows[i]}
                   width={graphW}
                   refs={refsByHash.get(c.hash) ?? []}
-                  selected={i === selIndex}
+                  selected={multi ? multiSet.has(c.hash) : i === selIndex}
                   isHead={c.hash === st.head}
                   dim={!!matches && !matches.has(i)}
                   ghost={branchMap.ghosts.get(c.hash)}
@@ -427,6 +454,9 @@ export function GraphView() {
                   onFocus={onFocus}
                   refsW={refsW}
                   dirtyCount={dirtyCount}
+                  onPick={onPick}
+                  multi={multiSet.has(c.hash) ? multi : null}
+                  cols={uiLayout.columns}
                 />
               )
             })}
