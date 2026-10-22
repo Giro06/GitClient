@@ -59,6 +59,8 @@ export interface RepoCtx {
   setLayout(l: Layout): void
   /** an open pull request exists for the checked-out branch */
   openPrForBranch: boolean
+  draft: import('./commit').Draft
+  setDraft(patch: Partial<import('./commit').Draft>): void
   openPrDialog(branch: string): void
 }
 

@@ -475,6 +475,14 @@ const en = {
   autoFetchOff: 'Off',
   autoFetchEvery: 'Every {n} min',
 
+  wipPlaceholderStaged: 'Commit message for {n} staged files — Enter commits, ⇧Enter stages all',
+  wipPlaceholderStaged_one: 'Commit message for 1 staged file — Enter commits, ⇧Enter stages all',
+  wipPlaceholderAll: 'Commit message — Enter commits all {n} changes',
+  wipPlaceholderAll_one: 'Commit message — Enter commits the change',
+  commitAllN: 'Commit all {n}',
+  dropToStage: 'Drop to stage',
+  dropToUnstage: 'Drop to unstage',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -941,6 +949,14 @@ const tr: Record<Key, string> = {
   autoFetch: 'Otomatik fetch',
   autoFetchOff: 'Kapalı',
   autoFetchEvery: 'Her {n} dakikada',
+
+  wipPlaceholderStaged: '{n} staged dosya için commit mesajı — Enter commit eder, ⇧Enter tümünü stage eder',
+  wipPlaceholderStaged_one: '1 staged dosya için commit mesajı — Enter commit eder, ⇧Enter tümünü stage eder',
+  wipPlaceholderAll: 'Commit mesajı — Enter {n} değişikliğin tümünü commit eder',
+  wipPlaceholderAll_one: 'Commit mesajı — Enter değişikliği commit eder',
+  commitAllN: 'Tümünü commit et ({n})',
+  dropToStage: 'Stage etmek için bırak',
+  dropToUnstage: 'Unstage etmek için bırak',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

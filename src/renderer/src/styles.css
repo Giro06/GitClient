@@ -562,3 +562,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 /* ---------- incoming commits banner ---------- */
 .incoming { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: linear-gradient(90deg, #2f7cf622, #2f7cf60a); border-bottom: 1px solid #2f7cf655; color: #b8d3ff; font-size: 12.5px; flex: none; animation: hub-in 0.18s ease-out; }
 .incoming-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+/* ---------- inline commit on the WIP row ---------- */
+.wip-compose { display: flex; align-items: center; gap: 6px; width: 100%; }
+.wip-input { flex: 1; min-width: 0; height: 24px; padding: 2px 9px; font-size: 12.5px; background: var(--bg); border-color: #2f7cf680; border-radius: 6px; }
+.wip-compose .small-btn { padding: 2px 9px; white-space: nowrap; }
+.file-row[draggable='true'] { cursor: grab; }
+.file-drop { outline: 2px dashed var(--accent); outline-offset: -3px; background: #18b7d60d; }
+.wip-zone { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; position: relative; }
+.panel.wip .wip-zone { max-height: 45%; }
+.panel.wip .wip-zone .file-list.grow { max-height: none; flex: 0 1 auto; overflow-y: auto; }
+.wip-zone.file-drop::after { content: attr(data-hint); position: absolute; right: 12px; top: 10px; font-size: 11px; color: var(--accent); font-weight: 700; }

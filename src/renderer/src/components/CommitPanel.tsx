@@ -8,7 +8,9 @@ import { Icon } from './Icon'
 import { useMenus } from '../menus'
 import { t } from '../i18n'
 
-export function FileRow({ f, active, onClick, actions, onContextMenu, depth }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number }) {
+export const FILE_MIME = 'application/x-gitclient-file'
+
+export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dragFrom }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number; dragFrom?: 'staged' | 'unstaged' }) {
   const tree = depth !== undefined
   const slash = f.path.lastIndexOf('/')
   return (
@@ -18,6 +20,8 @@ export function FileRow({ f, active, onClick, actions, onContextMenu, depth }: {
       onClick={onClick}
       onContextMenu={onContextMenu}
       title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}
+      draggable={!!dragFrom}
+      onDragStart={(e) => dragFrom && e.dataTransfer.setData(FILE_MIME, JSON.stringify({ path: f.path, from: dragFrom }))}
     >
       <span className={`fstate s-${f.state === '?' ? 'N' : f.state}`}>{f.state === '?' ? 'N' : f.state}</span>
       <span className="fname">{f.path.slice(slash + 1)}</span>

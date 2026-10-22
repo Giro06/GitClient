@@ -21,6 +21,7 @@ import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
 import { parseGitHubRemote } from '../../shared/github-url'
+import { Draft, emptyDraft } from './commit'
 import { explainGitError } from './gitErrors'
 import { getPref, setPref } from './prefs'
 import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
@@ -237,6 +238,13 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   }
   const [rebasePlan, setRebasePlan] = useState<RebasePlan | null>(null)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
+  const [draft, setDraftState] = useState<Draft>(() => emptyDraft(repo))
+  const setDraft = (patch: Partial<Draft>): void =>
+    setDraftState((d) => {
+      const next = { ...d, ...patch }
+      sessionStorage.setItem(`msg:${repo}`, next.subject)
+      return next
+    })
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const loadSeq = useRef(0)
@@ -557,6 +565,8 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         layout,
         setLayout,
         openPrForBranch: false,
+        draft,
+        setDraft,
         openPrDialog: (branch: string) => {
           const gh = snap.identity.remoteUrl ? parseGitHubRemote(snap.identity.remoteUrl) : null
           if (gh) window.open(`https://github.com/${gh.owner}/${gh.repo}/compare/${encodeURIComponent(branch)}?expand=1`)

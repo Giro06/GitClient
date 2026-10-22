@@ -103,3 +103,53 @@ test('a discarded file comes back with undo', async ({ app, repo }) => {
   await page.locator('.tb-btn', { hasText: 'Undo' }).click()
   await expect.poll(() => readFileSync(join(repo.dir, 'f.txt'), 'utf8')).toBe(twenty + 'precious\n')
 })
+
+test('commit straight from the graph: click WIP, type, Enter', async ({ app, repo }) => {
+  const { page } = app
+  repo.write('f.txt', twenty + 'from the graph\n')
+  repo.write('other.txt', 'o\n')
+  await page.locator('.g-row.wip').click()
+  const input = page.locator('.g-row.wip .wip-input')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveAttribute('placeholder', /commits all 2 changes/)
+  await page.keyboard.type('Graph commit')
+  // the right panel shows the same draft
+  await expect(page.locator('.tab-page:visible .commit-subject')).toHaveValue('Graph commit')
+  await page.keyboard.press('Enter') // nothing staged: commits everything
+  await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Graph commit')
+  expect(repo.sh('status', '--porcelain').trim()).toBe('')
+})
+
+/** HTML5 drag & drop with a real DataTransfer (Playwright's mouse-based dragTo does not carry dataTransfer data here). */
+async function drag(page: import('@playwright/test').Page, from: import('@playwright/test').Locator, to: import('@playwright/test').Locator): Promise<void> {
+  const dt = await page.evaluateHandle(() => new DataTransfer())
+  await from.dispatchEvent('dragstart', { dataTransfer: dt })
+  await to.dispatchEvent('dragenter', { dataTransfer: dt })
+  await to.dispatchEvent('dragover', { dataTransfer: dt })
+  await to.dispatchEvent('drop', { dataTransfer: dt })
+  await from.dispatchEvent('dragend', { dataTransfer: dt })
+}
+
+test('with something staged, the graph commits only that; drag files between lists to (un)stage', async ({ app, repo }) => {
+  const { page } = app
+  repo.write('f.txt', twenty + 'x\n')
+  repo.write('other.txt', 'o\n')
+  await page.locator('.g-row.wip').click()
+  const unstagedZone = page.locator('.right .wip-zone').first()
+  const stagedZone = page.locator('.right .wip-zone').nth(1)
+  const row = (zone: typeof unstagedZone) => zone.locator('.file-row', { hasText: 'other.txt' })
+  await drag(page, row(unstagedZone), stagedZone)
+  await expect(row(stagedZone)).toBeVisible()
+  expect(repo.sh('diff', '--cached', '--name-only').trim()).toBe('other.txt')
+  // and back
+  await drag(page, row(stagedZone), unstagedZone)
+  await expect(row(unstagedZone)).toBeVisible()
+  expect(repo.sh('diff', '--cached', '--name-only').trim()).toBe('')
+  await drag(page, row(unstagedZone), stagedZone)
+  await expect(row(stagedZone)).toBeVisible()
+  await page.locator('.g-row.wip .wip-input').click()
+  await page.keyboard.type('Only other')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => repo.sh('show', '--name-only', '--format=%s', 'HEAD').trim().split('\n')).toEqual(['Only other', '', 'other.txt'])
+  expect(repo.sh('status', '--porcelain').trim()).toBe('M f.txt')
+})

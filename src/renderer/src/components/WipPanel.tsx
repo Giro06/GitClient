@@ -2,10 +2,11 @@ import { useState } from 'react'
 import type { StatusFile } from '../../../shared/types'
 import { api } from '../api'
 import { sendToClaude } from '../bridge'
+import { useCommit } from '../commit'
 import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
 import { useMenus } from '../menus'
-import { FileRow } from './CommitPanel'
+import { FILE_MIME, FileRow } from './CommitPanel'
 import { FileList, ListModeToggle } from './FileList'
 import { Icon } from './Icon'
 import { t } from '../i18n'
@@ -18,15 +19,10 @@ export function WipPanel() {
   const ui = useUi()
   const menus = useMenus()
   const st = snap.status
-  const [subject, setSubject] = useState(() => sessionStorage.getItem(`msg:${repo}`) ?? '')
-  const [body, setBody] = useState('')
-  const [amend, setAmend] = useState(false)
-  const [generating, setGenerating] = useState(false)
-
-  const setSubj = (v: string): void => {
-    setSubject(v)
-    sessionStorage.setItem(`msg:${repo}`, v)
-  }
+  const { draft, setDraft, commit, generate, toggleAmend } = useCommit()
+  const { subject, body, amend, generating } = draft
+  const setSubj = (v: string): void => setDraft({ subject: v })
+  const setBody = (v: string): void => setDraft({ body: v })
 
   const unborn = st.head === null
   const stage = (paths: string[]): Promise<unknown> => run('Stage', ['add', '-A', '--', ...paths])
@@ -34,44 +30,6 @@ export function WipPanel() {
     unborn ? run('Unstage', ['rm', '--cached', '-r', '-q', '--', ...paths]) : run('Unstage', ['restore', '--staged', '--', ...paths])
 
   const isActive = (kind: 'staged' | 'unstaged', p: string): boolean => diff?.kind === kind && diff.path === p
-
-  const toggleAmend = async (on: boolean): Promise<void> => {
-    setAmend(on)
-    if (on && !subject.trim() && st.head) {
-      const r = await api.git(repo, ['log', '-1', '--format=%B'])
-      const [s, ...b] = r.out.trimEnd().split('\n')
-      setSubj(s)
-      setBody(b.join('\n').trim())
-    }
-  }
-
-  /** ⌘⏎ commits what is staged; ⌘⇧⏎ stages everything first (GitKraken "commit all"). */
-  const commit = async (stageAll = false): Promise<void> => {
-    const msg = subject.trim() + (body.trim() ? `\n\n${body.trim()}` : '')
-    if (!msg.trim()) return ui.toast(t('emptyMessage'), 'error')
-    if (stageAll) await run('Stage', ['add', '-A'], { quiet: true })
-    if (!stageAll && !st.staged.length && !amend) return ui.toast(t('nothingStaged'), 'error')
-    const args = ['commit', '-F', '-']
-    if (amend) args.push('--amend')
-    const r = await run(amend ? 'Amend' : 'Commit', args, { input: msg })
-    if (r.ok) {
-      setSubj('')
-      setBody('')
-      setAmend(false)
-      openDiff(null)
-    }
-  }
-
-  const generate = async (): Promise<void> => {
-    if (!st.staged.length) return ui.toast(t('stageFirst'), 'error')
-    setGenerating(true)
-    const r = await a.commitMessage()
-    setGenerating(false)
-    if (!r.ok) return ui.toast(r.err.trim() || t('claudeFailed'), 'error')
-    const [s, ...b] = r.out.replace(/^```\w*\n?|\n?```$/g, '').trim().split('\n')
-    setSubj(s.trim())
-    setBody(b.join('\n').trim())
-  }
 
   const unstagedMenu = (f: StatusFile) => (e: React.MouseEvent) =>
     ui.menu(e, [
@@ -142,6 +100,7 @@ export function WipPanel() {
         </>
       )}
 
+      <DropZone accept="staged" hint={t('dropToUnstage')} onDrop={(p) => unstage([p])}>
       <div className="panel-section-title">
         {t('unstaged', { n: st.unstaged.length })}
         <ListModeToggle />
@@ -156,6 +115,7 @@ export function WipPanel() {
           <FileRow
             key={f.path}
             depth={o.depth}
+            dragFrom="unstaged"
             f={f}
             active={isActive('unstaged', f.path)}
             onClick={() => openDiff({ kind: 'unstaged', path: f.path, untracked: f.state === '?' })}
@@ -169,7 +129,9 @@ export function WipPanel() {
           />
         )}
       />
+      </DropZone>
 
+      <DropZone accept="unstaged" hint={t('dropToStage')} onDrop={(p) => stage([p])}>
       <div className="panel-section-title">
         {t('staged', { n: st.staged.length })}
         {st.staged.length > 0 && (
@@ -183,6 +145,7 @@ export function WipPanel() {
           <FileRow
             key={f.path}
             depth={o.depth}
+            dragFrom="staged"
             f={f}
             active={isActive('staged', f.path)}
             onClick={() => openDiff({ kind: 'staged', path: f.path })}
@@ -191,6 +154,7 @@ export function WipPanel() {
           />
         )}
       />
+      </DropZone>
 
       <div className="commit-box">
         <div className="commit-subject-row">
@@ -224,6 +188,38 @@ export function WipPanel() {
           {amend ? t('amend') : st.staged.length ? t('commitN', { n: st.staged.length }) : t('stageToCommit')}
         </button>
       </div>
+    </div>
+  )
+}
+
+/** Drag a file from one list onto the other to stage / unstage it. */
+function DropZone({ accept, hint, onDrop, children }: { accept: 'staged' | 'unstaged'; hint: string; onDrop(path: string): void; children: React.ReactNode }) {
+  const [over, setOver] = useState(false)
+  const read = (e: React.DragEvent): { path: string; from: string } | null => {
+    try {
+      return JSON.parse(e.dataTransfer.getData(FILE_MIME))
+    } catch {
+      return null
+    }
+  }
+  return (
+    <div
+      className={`wip-zone${over ? ' file-drop' : ''}`}
+      data-hint={hint}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(FILE_MIME)) {
+          e.preventDefault()
+          setOver(true)
+        }
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const d = read(e)
+        if (d && d.from === accept) onDrop(d.path)
+      }}
+    >
+      {children}
     </div>
   )
 }

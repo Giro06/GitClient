@@ -9,6 +9,7 @@ import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { DRAG_MIME } from './Sidebar'
 import { useMenus } from '../menus'
+import { WipComposer } from './WipComposer'
 import { t } from '../i18n'
 
 const ROW_H = 30
@@ -212,7 +213,9 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         )}
       </svg>
       <div className="g-msg" title={isWip ? '' : `${c.subject}\n${c.author} · ${fullTime(c.date)} · ${shortHash(c.hash)}`}>
-        {isWip ? (
+        {isWip && selected ? (
+          <WipComposer />
+        ) : isWip ? (
           <span className="wip-label">
             // WIP <span className="wip-count">{t('files', { n: dirtyCount })}</span>
           </span>
@@ -325,7 +328,12 @@ export function GraphView() {
   // ⌘/Ctrl-click toggles a commit in a multi-selection, Shift-click selects a range (GitKraken).
   const onPick = useCallback(
     (hash: string, e: React.MouseEvent) => {
-      if (hash === WIP) return select({ kind: 'wip' })
+      if (hash === WIP) {
+        select({ kind: 'wip' })
+        // clicking the WIP row means "I want to commit": focus the inline message box
+        setTimeout(() => document.querySelector<HTMLInputElement>('.tab-page:not([style*="none"]) .wip-input')?.focus(), 30)
+        return
+      }
       const curHashes = selection?.kind === 'multi' ? selection.hashes : selection?.kind === 'commit' ? [selection.hash] : []
       const order = (hs: string[]): string[] => commits.filter((c) => hs.includes(c.hash)).map((c) => c.hash)
       if (e.metaKey || e.ctrlKey) {
