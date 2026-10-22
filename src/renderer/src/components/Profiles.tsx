@@ -107,7 +107,9 @@ export function ProfilesModal({ profiles, onSave, onClose, autoSignin, onSignedI
     setSigningIn(false)
     const i = list.findIndex((x) => x.githubLogin === acc.login || x.username === acc.login)
     const base = i >= 0 ? list[i] : { ...blank(list.length), label: acc.login, match: [`github.com/${acc.login}`] }
-    const prof: Profile = { ...base, name: base.name || acc.name, email: base.email || acc.email, username: acc.login, githubLogin: acc.login }
+    // Remotes under the account or any of its orgs should suggest this profile.
+    const match = [...new Set([...base.match, `github.com/${acc.login}`, ...acc.orgs.map((o) => `github.com/${o}`)])]
+    const prof: Profile = { ...base, match, name: base.name || acc.name, email: base.email || acc.email, username: acc.login, githubLogin: acc.login }
     const next = i >= 0 ? list.map((x, k) => (k === i ? prof : x)) : [...list.filter((x) => x.label || x.email), prof]
     setList(next)
     setSel(next.indexOf(prof))

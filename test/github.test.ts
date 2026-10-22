@@ -2,16 +2,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { credentialInput, fetchUser, hasCredential, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
+import { credentialInput, diagnoseRepoAccess, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
 
 /** Fake fetch answering from a queue of [urlPart, body, status?]. */
-function fakeFetch(queue: [string, unknown, number?][]): typeof fetch & { calls: string[] } {
+function fakeFetch(queue: [string, unknown, number?, Record<string, string>?][]): typeof fetch & { calls: string[] } {
   const calls: string[] = []
   const f = (async (url: string) => {
     calls.push(String(url))
     const next = queue.shift()
     if (!next || !String(url).includes(next[0])) throw new Error(`unexpected request ${url}`)
-    return { ok: (next[2] ?? 200) < 400, status: next[2] ?? 200, json: async () => next[1] } as Response
+    const headers = new Headers(next[3] ?? {})
+    return { ok: (next[2] ?? 200) < 400, status: next[2] ?? 200, headers, json: async () => next[1] } as Response
   }) as typeof fetch & { calls: string[] }
   f.calls = calls
   return f
@@ -51,14 +52,33 @@ describe('github device flow', () => {
   it('falls back to the primary email, then the noreply address', async () => {
     const withEmails = fakeFetch([
       ['/user', { login: 'octo', id: 1, name: null, email: null }],
-      ['/user/emails', [{ email: 'a@x.com', primary: false }, { email: 'p@x.com', primary: true }]]
+      ['/user/emails', [{ email: 'a@x.com', primary: false }, { email: 'p@x.com', primary: true }]],
+      ['/user/orgs', [{ login: 'ChefGameStudio' }]]
     ])
-    expect(await fetchUser('t', withEmails)).toEqual({ login: 'octo', name: 'octo', email: 'p@x.com' })
+    expect(await fetchUser('t', withEmails)).toEqual({ login: 'octo', name: 'octo', email: 'p@x.com', orgs: ['chefgamestudio'] })
     const none = fakeFetch([
       ['/user', { login: 'octo', id: 7, name: 'Octo Cat', email: null }],
-      ['/user/emails', []]
+      ['/user/emails', []],
+      ['/user/orgs', []]
     ])
     expect((await fetchUser('t', none)).email).toBe('7+octo@users.noreply.github.com')
+  })
+})
+
+describe('github repo access diagnosis', () => {
+  it('parses github remotes', () => {
+    expect(parseGitHubRemote('https://github.com/chefgamestudio/SlitherDown.git')).toEqual({ owner: 'chefgamestudio', repo: 'SlitherDown' })
+    expect(parseGitHubRemote('git@github.com:Giro06/GitClient.git')).toEqual({ owner: 'Giro06', repo: 'GitClient' })
+    expect(parseGitHubRemote('https://gitlab.com/a/b.git')).toBeNull()
+  })
+
+  it('recognises OAuth App restrictions, SSO, plain 404 and success', async () => {
+    const restricted = fakeFetch([['/repos/org/r', { message: 'Although you appear to have the correct authorization credentials, the `org` organization has enabled OAuth App access restrictions' }, 403]])
+    expect(await diagnoseRepoAccess('t', 'org', 'r', restricted)).toEqual({ kind: 'oauth-restricted', org: 'org' })
+    const sso = fakeFetch([['/repos/org/r', { message: 'Resource protected by organization SAML enforcement.' }, 403, { 'X-GitHub-SSO': 'required; url=https://github.com/orgs/org/sso?authorization_request=abc' }]])
+    expect(await diagnoseRepoAccess('t', 'org', 'r', sso)).toEqual({ kind: 'sso-required', url: 'https://github.com/orgs/org/sso?authorization_request=abc' })
+    expect(await diagnoseRepoAccess('t', 'org', 'r', fakeFetch([['/repos/org/r', { message: 'Not Found' }, 404]]))).toEqual({ kind: 'no-access' })
+    expect(await diagnoseRepoAccess('t', 'org', 'r', fakeFetch([['/repos/org/r', { id: 1 }]]))).toEqual({ kind: 'ok' })
   })
 })
 

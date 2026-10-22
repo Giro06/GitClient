@@ -34,7 +34,8 @@ const api: Api = {
     wait: (deviceCode) => ipcRenderer.invoke('github-wait', deviceCode),
     cancel: () => ipcRenderer.send('github-cancel'),
     logout: (login) => ipcRenderer.invoke('github-logout', login),
-    hasCredential: (login) => ipcRenderer.invoke('github-has-credential', login)
+    hasCredential: (login) => ipcRenderer.invoke('github-has-credential', login),
+    diagnose: (repo) => ipcRenderer.invoke('github-diagnose', repo)
   },
   claudeCommitMessage: (repo) => ipcRenderer.invoke('claude-commit-message', repo),
   claudeRun: (repo, prompt, input) => ipcRenderer.invoke('claude-run', repo, prompt, input),

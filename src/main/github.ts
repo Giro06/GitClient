@@ -18,7 +18,15 @@ export interface GitHubUser {
   login: string
   name: string
   email: string
+  orgs: string[] // lowercase org logins, used to auto-match remotes to this account
 }
+
+export type RepoAccess =
+  | { kind: 'ok' }
+  | { kind: 'oauth-restricted'; org: string } // org blocks this OAuth App until an owner approves it
+  | { kind: 'sso-required'; url: string } // SAML SSO session needed for this token
+  | { kind: 'no-access' }
+  | { kind: 'unknown' }
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' }
 export const SCOPES = 'repo read:user user:email workflow'
@@ -85,7 +93,45 @@ export async function fetchUser(token: string, f: Fetch = fetch): Promise<GitHub
   }
   // GitHub's noreply address keeps commits attributed even when the real email is private.
   if (!email) email = `${u.id}+${u.login}@users.noreply.github.com`
-  return { login: String(u.login), name: String(u.name ?? u.login), email }
+  return { login: String(u.login), name: String(u.name ?? u.login), email, orgs: await fetchOrgs(token, f) }
+}
+
+export async function fetchOrgs(token: string, f: Fetch = fetch): Promise<string[]> {
+  try {
+    const r = await f('https://api.github.com/user/orgs?per_page=100', { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    const list = (await r.json()) as { login: string }[]
+    return Array.isArray(list) ? list.map((o) => o.login.toLowerCase()) : []
+  } catch {
+    return []
+  }
+}
+
+/** owner/repo of a github.com remote (https or ssh), else null. */
+export function parseGitHubRemote(url: string): { owner: string; repo: string } | null {
+  const m = /github\.com[:/]+([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim())
+  return m ? { owner: m[1], repo: m[2] } : null
+}
+
+/** Ask the API why a token cannot see a repo; git itself only ever says "Repository not found". */
+export async function diagnoseRepoAccess(token: string, owner: string, repo: string, f: Fetch = fetch): Promise<RepoAccess> {
+  try {
+    const r = await f(`https://api.github.com/repos/${owner}/${repo}`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    if (r.ok) return { kind: 'ok' }
+    const sso = r.headers?.get?.('x-github-sso')
+    if (sso && /required/.test(sso)) return { kind: 'sso-required', url: /url=(\S+)/.exec(sso)?.[1] ?? 'https://github.com/settings/connections/applications' }
+    const body = (await r.json().catch(() => ({}))) as { message?: string }
+    if (r.status === 403 && /OAuth App access restrictions/i.test(body.message ?? '')) return { kind: 'oauth-restricted', org: owner }
+    if (r.status === 404 || r.status === 403) return { kind: 'no-access' }
+    return { kind: 'unknown' }
+  } catch {
+    return { kind: 'unknown' }
+  }
+}
+
+/** Token stored for a login, read from the credential helper without prompting. */
+export async function getToken(cwd: string, login: string): Promise<string | null> {
+  const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login))
+  return r.ok ? (/^password=(.*)$/m.exec(r.out)?.[1] ?? null) : null
 }
 
 export function credentialInput(login: string, token?: string): string {

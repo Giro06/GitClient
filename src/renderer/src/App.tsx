@@ -12,10 +12,11 @@ import { TerminalPanel } from './components/TerminalPanel'
 import { Toolbar } from './components/Toolbar'
 import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
+import { applyProfile } from './components/Profiles'
 import { explainGitError } from './gitErrors'
 import { t } from './i18n'
 import { RepoContext, Selection } from './repo'
-import { UiProvider, useUi } from './ui'
+import { ToastAction, UiProvider, useUi } from './ui'
 
 export interface Tab {
   id: string
@@ -207,11 +208,33 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     const ex = explainGitError(raw)
     if (!ex) return ui.toast(`${label}: ${raw}`, 'error')
     const branch = snapRef.current?.status.branch
-    const actions = []
+    const actions: ToastAction[] = []
     if (ex.action === 'signin') actions.push({ label: t('signInGitHub'), onClick: () => window.dispatchEvent(new CustomEvent('open-accounts', { detail: { signin: true } })) })
     if (ex.action === 'setUpstream' && branch) actions.push({ label: `Push -u origin ${branch}`, onClick: () => run('Push', ['push', '-u', 'origin', branch]) })
     if (ex.action === 'pull') actions.push({ label: t('pullRebaseThenPush'), onClick: async () => (await run('Pull', ['pull', '--rebase'])).ok && run('Push', ['push']) })
     if (ex.action === 'commitOrStash') actions.push({ label: t('stash'), onClick: () => run('Stash', ['stash', 'push', '-u']) })
+    // "Repository not found" from GitHub hides the real reason; ask the API with each signed-in account.
+    if (ex.key === 'errRepoNotFound' || ex.key === 'errNoPermission') {
+      api.github.diagnose(repo).then(async (d) => {
+        if (d.kind === 'oauth-restricted')
+          return ui.toast(`${label}: ${t('errOauthRestricted', { org: d.org, login: d.login })}`, 'error', {
+            detail: raw,
+            actions: [{ label: t('requestOrgAccess'), onClick: () => window.open(d.url) }]
+          })
+        if (d.kind === 'sso-required')
+          return ui.toast(`${label}: ${t('errSsoRequired', { login: d.login })}`, 'error', { detail: raw, actions: [{ label: t('authorizeSso'), onClick: () => window.open(d.url) }] })
+        if (d.kind === 'wrong-account') {
+          const p = (await api.loadProfiles()).find((x) => x.githubLogin === d.login)
+          if (p)
+            return ui.toast(`${label}: ${t('errWrongAccount', { login: d.login })}`, 'error', {
+              detail: raw,
+              actions: [{ label: t('useAccount', { login: d.login }), onClick: async () => (await applyProfile(repo, p), refresh()) }]
+            })
+        }
+        ui.toast(`${label}: ${t(ex.key, ex.params)}`, 'error', { actions, detail: raw })
+      })
+      return
+    }
     ui.toast(`${label}: ${t(ex.key, ex.params)}`, 'error', { actions, detail: raw })
   }
 

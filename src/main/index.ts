@@ -4,8 +4,8 @@ import { accessSync, appendFileSync, chmodSync, constants, existsSync, FSWatcher
 import { basename, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
-import type { DeviceLogin, DiffSource, GitResult, Settings } from '../shared/types'
-import { fetchUser, hasCredential, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
+import type { AccessDiagnosis, DeviceLogin, DiffSource, GitResult, Profile, Settings } from '../shared/types'
+import { diagnoseRepoAccess, fetchUser, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
 import { applyPatch, commitDetail, diff, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
 
 // GUI apps on macOS start with a minimal PATH; borrow the login shell's so git/claude/brew tools resolve.
@@ -229,6 +229,32 @@ function registerIpc(): void {
     }
   })
   ipcMain.on('github-cancel', () => (loginCancelled = true))
+  ipcMain.handle('github-diagnose', async (_e, repo: string): Promise<AccessDiagnosis> => {
+    const remotes = (await git(repo, ['remote'])).out.split('\n').filter(Boolean)
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0]
+    const gh = remote ? parseGitHubRemote((await git(repo, ['remote', 'get-url', remote])).out) : null
+    if (!gh) return { kind: 'unknown' }
+    let profiles: Profile[] = []
+    try {
+      profiles = JSON.parse(readFileSync(join(app.getPath('userData'), 'profiles.json'), 'utf8'))
+    } catch {
+      /* no accounts yet */
+    }
+    const local = (await git(repo, ['config', '--local', 'credential.username'])).out.trim()
+    const logins = [...new Set([local, ...profiles.map((p) => p.githubLogin ?? '')].filter(Boolean))]
+    const home = app.getPath('home')
+    let restricted: AccessDiagnosis | null = null
+    for (const login of logins) {
+      const token = await getToken(home, login)
+      if (!token) continue
+      const a = await diagnoseRepoAccess(token, gh.owner, gh.repo)
+      if (a.kind === 'ok') return login === local ? { kind: 'unknown' } : { kind: 'wrong-account', login }
+      if (a.kind === 'sso-required') return { kind: 'sso-required', login, url: a.url }
+      if (a.kind === 'oauth-restricted' && !restricted)
+        restricted = { kind: 'oauth-restricted', org: a.org, login, url: `https://github.com/settings/connections/applications/${loadSettings().githubClientId}` }
+    }
+    return restricted ?? { kind: 'no-access' }
+  })
   ipcMain.handle('github-logout', (_e, login: string) => removeCredential(app.getPath('home'), login))
   ipcMain.handle('github-has-credential', (_e, login: string) => hasCredential(app.getPath('home'), login))
   ipcMain.handle('recent-repos', () => loadRecent())

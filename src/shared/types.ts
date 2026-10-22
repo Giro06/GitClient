@@ -67,7 +67,16 @@ export interface GitHubAccount {
   login: string
   name: string
   email: string
+  orgs: string[]
 }
+
+/** Why the repo's GitHub remote is not reachable, as far as the signed-in accounts can tell. */
+export type AccessDiagnosis =
+  | { kind: 'oauth-restricted'; org: string; login: string; url: string }
+  | { kind: 'sso-required'; login: string; url: string }
+  | { kind: 'wrong-account'; login: string } // another signed-in account can see the repo
+  | { kind: 'no-access' }
+  | { kind: 'unknown' }
 
 export interface Identity {
   name: string
@@ -159,6 +168,7 @@ export interface Api {
     cancel(): void
     logout(login: string): Promise<void>
     hasCredential(login: string): Promise<boolean>
+    diagnose(repo: string): Promise<AccessDiagnosis>
   }
   claudeCommitMessage(repo: string): Promise<GitResult>
   /** Headless `claude -p <prompt>` in the repo with `input` on stdin. */

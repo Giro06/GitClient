@@ -268,6 +268,12 @@ const en = {
   errLocked: 'Another git process is running (index.lock). Wait or delete .git/index.lock.',
   errNoRemote: 'No remote configured for this repo.',
   errNoIdentity: 'Git does not know who you are. Pick or add an account.',
+  errOauthRestricted: 'The {org} organization blocks GitClient until it is approved (signed in as @{login}). Request access, then an org owner approves it.',
+  requestOrgAccess: 'Request org access',
+  errSsoRequired: '@{login} must authorize this sign-in for the organization\'s SSO.',
+  authorizeSso: 'Authorize SSO',
+  errWrongAccount: 'This repo is visible to @{login}, not to the account this repo uses.',
+  useAccount: 'Use @{login} here',
 
   // time
   justNow: 'just now',
@@ -533,6 +539,12 @@ const tr: Record<Key, string> = {
   errLocked: 'Başka bir git işlemi çalışıyor (index.lock). Bekle ya da .git/index.lock dosyasını sil.',
   errNoRemote: 'Bu repo için remote tanımlı değil.',
   errNoIdentity: 'Git kim olduğunu bilmiyor. Bir hesap seç ya da ekle.',
+  errOauthRestricted: '{org} organizasyonu GitClient onaylanana kadar erişimi engelliyor (@{login} ile giriş yapıldı). Erişim iste, sonra bir org owner onaylasın.',
+  requestOrgAccess: 'Org erişimi iste',
+  errSsoRequired: "@{login} bu girişi organizasyonun SSO'su için yetkilendirmeli.",
+  authorizeSso: "SSO'yu yetkilendir",
+  errWrongAccount: 'Bu repoyu bu repoda kullanılan hesap değil, @{login} görebiliyor.',
+  useAccount: 'Burada @{login} kullan',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',
