@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2f3a"/>
+      <stop offset="1" stop-color="#15171c"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- macOS-style rounded square with margin -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <g filter="url(#glow)" fill="none" stroke-linecap="round" stroke-width="44">
+    <!-- trunk -->
+    <path d="M400 250 V774" stroke="#18b7d6"/>
+    <!-- feature branch leaving and merging back -->
+    <path d="M400 330 C400 420 624 400 624 490 V560 C624 650 400 630 400 700" stroke="#f0417e"/>
+  </g>
+  <g filter="url(#glow)">
+    <circle cx="400" cy="250" r="54" fill="#18b7d6"/>
+    <circle cx="624" cy="520" r="54" fill="#f0417e"/>
+    <circle cx="400" cy="774" r="54" fill="#18b7d6"/>
+  </g>
+  <!-- node centers (avatar look of the graph) -->
+  <circle cx="400" cy="250" r="22" fill="#15171c"/>
+  <circle cx="624" cy="520" r="22" fill="#15171c"/>
+  <circle cx="400" cy="774" r="22" fill="#15171c"/>
+  <!-- claude spark: the Claude Code bridge -->
+  <path d="M700 238 l17 46 46 17 -46 17 -17 46 -17 -46 -46 -17 46 -17z" fill="#d97757"/>
+</svg>

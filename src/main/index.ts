@@ -23,6 +23,10 @@ if (process.platform === 'darwin') {
 
 let win: BrowserWindow | null = null
 
+// Show as "GitClient" with our icon even in `npm run dev` (packaged builds get both from electron-builder).
+app.setName('GitClient')
+const ICON = join(__dirname, '../../build/icon.png')
+
 // Test/dev hooks: isolated profile dir, a stand-in `claude` binary, and main-process errors on stderr
 // (instead of a blocking dialog) so E2E tests can assert the app never crashed.
 if (process.env.GITCLIENT_USER_DATA) app.setPath('userData', process.env.GITCLIENT_USER_DATA)
@@ -425,6 +429,7 @@ function createWindow(): void {
     backgroundColor: '#1b1d23',
     title: 'GitClient',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...(process.platform !== 'darwin' && existsSync(ICON) ? { icon: ICON } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -476,6 +481,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'darwin' && !app.isPackaged && existsSync(ICON)) app.dock?.setIcon(ICON)
   ensureSpawnHelper()
   registerIpc()
   createWindow()

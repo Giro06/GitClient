@@ -15,7 +15,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:all": "vitest run && playwright test",
-    "check": "tsc --noEmit -p tsconfig.json && vitest run && playwright test"
+    "check": "tsc --noEmit -p tsconfig.json && vitest run && playwright test",
+    "icons": "electron scripts/make-icons.cjs",
+    "install:mac": "electron-vite build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir && ditto release/mac-arm64/GitClient.app /Applications/GitClient.app"
   },
   "build": {
     "appId": "gs.chef.gitclient",
@@ -27,10 +29,24 @@
       "node_modules/node-pty/**"
     ],
     "mac": {
-      "target": "dmg"
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     }
   },
   "devDependencies": {
