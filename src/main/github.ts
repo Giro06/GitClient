@@ -1,0 +1,109 @@
+// GitHub sign-in through the OAuth device flow (browser-based, no client secret needed).
+// The resulting token is handed to git's own credential helper (osxkeychain / Git Credential Manager),
+// keyed by GitHub login, so several accounts coexist and the terminal uses the same credentials.
+
+import { git } from './git'
+
+type Fetch = typeof fetch
+
+export interface DeviceCode {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  interval: number // seconds
+  expiresIn: number
+}
+
+export interface GitHubUser {
+  login: string
+  name: string
+  email: string
+}
+
+const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' }
+export const SCOPES = 'repo read:user user:email workflow'
+
+export async function startDeviceFlow(clientId: string, f: Fetch = fetch): Promise<DeviceCode> {
+  const r = await f('https://github.com/login/device/code', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ client_id: clientId, scope: SCOPES })
+  })
+  const j = (await r.json()) as Record<string, unknown>
+  if (!r.ok || j.error) throw new Error(String(j.error_description ?? j.error ?? `HTTP ${r.status}`))
+  return {
+    deviceCode: String(j.device_code),
+    userCode: String(j.user_code),
+    verificationUri: String(j.verification_uri),
+    interval: Number(j.interval ?? 5),
+    expiresIn: Number(j.expires_in ?? 900)
+  }
+}
+
+/** Poll until the user approves in the browser. `isCancelled` lets the UI abort. */
+export async function pollForToken(
+  clientId: string,
+  dc: DeviceCode,
+  isCancelled: () => boolean,
+  f: Fetch = fetch,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((res) => setTimeout(res, ms))
+): Promise<string> {
+  let interval = dc.interval
+  const deadline = Date.now() + dc.expiresIn * 1000
+  while (Date.now() < deadline) {
+    await sleep(interval * 1000)
+    if (isCancelled()) throw new Error('cancelled')
+    const r = await f('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ client_id: clientId, device_code: dc.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
+    })
+    const j = (await r.json()) as Record<string, unknown>
+    if (j.access_token) return String(j.access_token)
+    if (j.error === 'authorization_pending') continue
+    if (j.error === 'slow_down') {
+      interval = Number(j.interval ?? interval + 5)
+      continue
+    }
+    throw new Error(String(j.error_description ?? j.error ?? `HTTP ${r.status}`))
+  }
+  throw new Error('expired_token')
+}
+
+export async function fetchUser(token: string, f: Fetch = fetch): Promise<GitHubUser> {
+  const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` }
+  const u = (await (await f('https://api.github.com/user', { headers })).json()) as Record<string, unknown>
+  if (!u.login) throw new Error(String(u.message ?? 'GitHub user lookup failed'))
+  let email = u.email ? String(u.email) : ''
+  if (!email) {
+    try {
+      const emails = (await (await f('https://api.github.com/user/emails', { headers })).json()) as { email: string; primary: boolean }[]
+      email = emails.find((e) => e.primary)?.email ?? emails[0]?.email ?? ''
+    } catch {
+      /* scope missing: fall through */
+    }
+  }
+  // GitHub's noreply address keeps commits attributed even when the real email is private.
+  if (!email) email = `${u.id}+${u.login}@users.noreply.github.com`
+  return { login: String(u.login), name: String(u.name ?? u.login), email }
+}
+
+export function credentialInput(login: string, token?: string): string {
+  return `protocol=https\nhost=github.com\nusername=${login}\n${token ? `password=${token}\n` : ''}\n`
+}
+
+/** Store / remove the token in whatever credential helper git is configured with. */
+export async function storeCredential(cwd: string, login: string, token: string): Promise<void> {
+  const r = await git(cwd, ['credential', 'approve'], credentialInput(login, token))
+  if (!r.ok) throw new Error(r.err || 'git credential approve failed')
+}
+
+export async function removeCredential(cwd: string, login: string): Promise<void> {
+  await git(cwd, ['credential', 'reject'], credentialInput(login))
+}
+
+/** Is there a stored credential for this login? Only asks the helper, never prompts. */
+export async function hasCredential(cwd: string, login: string): Promise<boolean> {
+  const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login))
+  return r.ok && /password=/.test(r.out)
+}

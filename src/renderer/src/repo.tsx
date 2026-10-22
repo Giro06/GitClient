@@ -22,6 +22,7 @@ export interface RepoCtx {
   refresh(): Promise<void>
   busy: string | null
   run(label: string, args: string[], opts?: { input?: string; quiet?: boolean }): Promise<GitResult>
+  reportError(label: string, raw: string): void
 }
 
 export const RepoContext = createContext<RepoCtx>(null as unknown as RepoCtx)
@@ -33,7 +34,7 @@ export function useActions() {
   const ui = useUi()
   const { snap, run } = r
   const current = snap.status.branch
-  const remotes = (): string[] => [...new Set(snap.refs.filter((x) => x.kind === 'remote').map((x) => x.name.split('/')[0]))]
+  const remotes = (): string[] => snap.remotes
 
   const checkoutBranch = async (ref: Ref): Promise<void> => {
     if (ref.kind === 'head') {
@@ -75,7 +76,7 @@ export function useActions() {
     if (!res.ok && /not fully merged/.test(res.err)) {
       if (await ui.confirm(t('notMerged', { name: ref.name }), t('deleteAnyway'), true))
         await run(`Delete ${ref.name}`, ['branch', '-D', ref.name])
-    } else if (!res.ok) ui.toast(res.err.trim(), 'error')
+    } else if (!res.ok) r.reportError('Delete', res.err.trim())
   }
 
   const renameBranch = async (ref: Ref): Promise<void> => {
@@ -132,7 +133,8 @@ export function useActions() {
   const push = async (force = false): Promise<void> => {
     if (!current) return ui.toast(t('noPushDetached'), 'error')
     if (!snap.status.upstream) {
-      const rs = remotes()
+      // The snapshot can lag a `git remote add` made a moment ago in a terminal; ask git directly.
+      const rs = snap.remotes.length ? snap.remotes : (await api.git(r.repo, ['remote'])).out.split('\n').filter(Boolean)
       if (!rs.length) return ui.toast(t('noRemote'), 'error')
       let remote = rs.includes('origin') ? 'origin' : rs[0]
       if (rs.length > 1) {
@@ -160,7 +162,7 @@ export function useActions() {
           { label: t('pullRebaseThenPush'), onClick: async () => (await run('Pull', ['pull', '--rebase'])).ok && run('Push', ['push']) },
           { label: t('forcePush'), danger: true, onClick: () => run('Force push', ['push', '--force-with-lease']) }
         ])
-      } else ui.toast(res.err.trim() || t('pushFailed'), 'error')
+      } else r.reportError('Push', res.err.trim() || t('pushFailed'))
     }
   }
 

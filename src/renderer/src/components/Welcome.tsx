@@ -60,7 +60,6 @@ export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
 
   return (
     <div className="welcome">
-      <div className="welcome-drag" />
       <div className="welcome-card">
         <div className="logo">
           <svg width="44" height="44" viewBox="0 0 44 44">

@@ -51,6 +51,24 @@ export interface RepoStatus {
   op: RepoOp
 }
 
+export interface Settings {
+  githubClientId: string
+}
+
+export interface DeviceLogin {
+  userCode: string
+  verificationUri: string
+  deviceCode: string
+  interval: number
+  expiresIn: number
+}
+
+export interface GitHubAccount {
+  login: string
+  name: string
+  email: string
+}
+
 export interface Identity {
   name: string
   email: string
@@ -66,6 +84,8 @@ export interface Profile {
   email: string
   /** HTTPS: username the credential helper should use (keeps separate keychain entries per account). */
   username?: string
+  /** Set when the account was signed in through GitHub; its token lives in git's credential helper. */
+  githubLogin?: string
   /** SSH: private key used for this account (core.sshCommand). */
   sshKey?: string
   /** Remote URL substrings that select this profile automatically, e.g. "github.com/chef-games". */
@@ -81,6 +101,7 @@ export interface RepoSnapshot {
   stashes: Stash[]
   status: RepoStatus
   identity: Identity
+  remotes: string[]
 }
 
 export interface CommitDetail {
@@ -128,6 +149,17 @@ export interface Api {
   loadProfiles(): Promise<Profile[]>
   saveProfiles(p: Profile[]): Promise<void>
   pickFile(): Promise<string | null>
+  getSettings(): Promise<Settings>
+  setSettings(s: Partial<Settings>): Promise<Settings>
+  github: {
+    /** Starts the device flow and opens the browser; the user types `userCode` there. */
+    start(): Promise<{ ok: true; login: DeviceLogin } | { ok: false; error: string }>
+    /** Resolves once the user approved in the browser; the token is stored in git's credential helper. */
+    wait(deviceCode: string): Promise<{ ok: true; account: GitHubAccount } | { ok: false; error: string }>
+    cancel(): void
+    logout(login: string): Promise<void>
+    hasCredential(login: string): Promise<boolean>
+  }
   claudeCommitMessage(repo: string): Promise<GitResult>
   /** Headless `claude -p <prompt>` in the repo with `input` on stdin. */
   claudeRun(repo: string, prompt: string, input: string): Promise<GitResult>

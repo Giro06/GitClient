@@ -192,8 +192,23 @@ export async function identity(repo: string): Promise<Identity> {
 
 export async function snapshot(repo: string): Promise<RepoSnapshot> {
   const st = await status(repo)
-  const [commits, refList, stashList, ident] = await Promise.all([log(repo, st.head !== null), refs(repo), stashes(repo), identity(repo)])
-  return { path: repo, name: basename(repo), commits, refs: refList, stashes: stashList, status: st, identity: ident }
+  const [commits, refList, stashList, ident, remotes] = await Promise.all([
+    log(repo, st.head !== null),
+    refs(repo),
+    stashes(repo),
+    identity(repo),
+    gitOut(repo, ['remote'])
+  ])
+  return {
+    path: repo,
+    name: basename(repo),
+    commits,
+    refs: refList,
+    stashes: stashList,
+    status: st,
+    identity: ident,
+    remotes: remotes.split('\n').filter(Boolean)
+  }
 }
 
 function parseNameStatus(raw: string): StatusFile[] {

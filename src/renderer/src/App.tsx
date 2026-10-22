@@ -12,6 +12,7 @@ import { TerminalPanel } from './components/TerminalPanel'
 import { Toolbar } from './components/Toolbar'
 import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
+import { explainGitError } from './gitErrors'
 import { t } from './i18n'
 import { RepoContext, Selection } from './repo'
 import { UiProvider, useUi } from './ui'
@@ -182,12 +183,15 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   // Any "ask Claude" action opens this tab's terminal panel (only the visible tab reacts).
   useEffect(() => onClaudeSend(() => activeRef.current && setTermOpen(true)), [])
 
+  const snapRef = useRef<RepoSnapshot | null>(null)
+  snapRef.current = snap
+
   const run = useCallback(
     async (label: string, args: string[], opts?: { input?: string; quiet?: boolean }) => {
       setBusy(label)
       try {
         const r = await api.git(repo, args, opts?.input)
-        if (!r.ok && !opts?.quiet) ui.toast(`${label}: ${(r.err || r.out).trim()}`, 'error')
+        if (!r.ok && !opts?.quiet) reportError(label, (r.err || r.out).trim())
         else if (r.ok && !opts?.quiet && /^(Push|Pull|Fetch|Force push)/.test(label)) ui.toast(t('opDone', { label }), 'success')
         return r
       } finally {
@@ -197,6 +201,19 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     },
     [repo, refresh, ui]
   )
+
+  /** Friendly message + one-click fix for common git failures; raw stderr stays visible underneath. */
+  const reportError = (label: string, raw: string): void => {
+    const ex = explainGitError(raw)
+    if (!ex) return ui.toast(`${label}: ${raw}`, 'error')
+    const branch = snapRef.current?.status.branch
+    const actions = []
+    if (ex.action === 'signin') actions.push({ label: t('signInGitHub'), onClick: () => window.dispatchEvent(new CustomEvent('open-accounts', { detail: { signin: true } })) })
+    if (ex.action === 'setUpstream' && branch) actions.push({ label: `Push -u origin ${branch}`, onClick: () => run('Push', ['push', '-u', 'origin', branch]) })
+    if (ex.action === 'pull') actions.push({ label: t('pullRebaseThenPush'), onClick: async () => (await run('Pull', ['pull', '--rebase'])).ok && run('Push', ['push']) })
+    if (ex.action === 'commitOrStash') actions.push({ label: t('stash'), onClick: () => run('Stash', ['stash', 'push', '-u']) })
+    ui.toast(`${label}: ${t(ex.key, ex.params)}`, 'error', { actions, detail: raw })
+  }
 
   // Default selection: WIP when dirty, else HEAD.
   useEffect(() => {
@@ -223,7 +240,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   }
 
   return (
-    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, refresh, busy, run }}>
+    <RepoContext.Provider value={{ repo, snap, active, selection, select: setSelection, diff, openDiff, mergeFile, openMerge, refresh, busy, run, reportError }}>
       <div className="app">
         <Toolbar onClose={onClose} onSwitch={onOpenRepo} termOpen={termOpen} toggleTerm={() => setTermOpen((o) => !o)} />
         <div className="main">

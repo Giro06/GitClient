@@ -27,6 +27,15 @@ const api: Api = {
   loadProfiles: () => ipcRenderer.invoke('load-profiles'),
   saveProfiles: (p) => ipcRenderer.invoke('save-profiles', p),
   pickFile: () => ipcRenderer.invoke('pick-file'),
+  getSettings: () => ipcRenderer.invoke('get-settings'),
+  setSettings: (s) => ipcRenderer.invoke('set-settings', s),
+  github: {
+    start: () => ipcRenderer.invoke('github-start'),
+    wait: (deviceCode) => ipcRenderer.invoke('github-wait', deviceCode),
+    cancel: () => ipcRenderer.send('github-cancel'),
+    logout: (login) => ipcRenderer.invoke('github-logout', login),
+    hasCredential: (login) => ipcRenderer.invoke('github-has-credential', login)
+  },
   claudeCommitMessage: (repo) => ipcRenderer.invoke('claude-commit-message', repo),
   claudeRun: (repo, prompt, input) => ipcRenderer.invoke('claude-run', repo, prompt, input),
   readFile: (repo, path) => ipcRenderer.invoke('read-file', repo, path),

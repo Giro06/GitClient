@@ -214,7 +214,7 @@ export function GraphView() {
   }, [snap.commits, dirtyCount, st.head])
 
   const { rows, maxWidth } = useMemo(() => layout(commits), [commits])
-  const graphW = Math.min(PAD * 2 + maxWidth * LANE_W, 420)
+  const graphW = Math.max(64, Math.min(PAD * 2 + maxWidth * LANE_W, 420))
 
   const refsByHash = useMemo(() => {
     const m = new Map<string, Ref[]>()

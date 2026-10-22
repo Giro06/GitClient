@@ -34,13 +34,20 @@ interface Toast {
   id: number
   text: string
   kind: 'info' | 'error' | 'success'
+  actions?: ToastAction[]
+  detail?: string
+}
+
+export interface ToastAction {
+  label: string
+  onClick: () => void
 }
 
 interface Ui {
   menu(e: { clientX: number; clientY: number; preventDefault?: () => void }, items: MenuItem[]): void
   prompt(opts: PromptOpts): Promise<Values | null>
   confirm(title: string, message?: string, danger?: boolean): Promise<boolean>
-  toast(text: string, kind?: Toast['kind']): void
+  toast(text: string, kind?: Toast['kind'], opts?: { actions?: ToastAction[]; detail?: string }): void
 }
 
 const Ctx = createContext<Ui>(null as unknown as Ui)
@@ -63,10 +70,10 @@ export function UiProvider({ children }: { children: ReactNode }) {
         new Promise((resolve) => setModal({ title, message, danger, okLabel: t('yes'), resolve: (v) => resolve(!!v) })),
       []
     ),
-    toast: useCallback((text, kind = 'info') => {
+    toast: useCallback((text, kind = 'info', opts) => {
       const id = ++toastId.current
-      setToasts((t) => [...t, { id, text, kind }])
-      setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 9000 : 3500)
+      setToasts((t) => [...t, { id, text, kind, ...opts }])
+      setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), opts?.actions ? 15000 : kind === 'error' ? 9000 : 3500)
     }, [])
   }
 
@@ -86,7 +93,17 @@ export function UiProvider({ children }: { children: ReactNode }) {
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-            {t.text}
+            <div>{t.text}</div>
+            {t.detail && <pre className="toast-detail">{t.detail}</pre>}
+            {t.actions && (
+              <div className="toast-actions">
+                {t.actions.map((a) => (
+                  <button key={a.label} className="small-btn primary" onClick={a.onClick}>
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>

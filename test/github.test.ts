@@ -1,0 +1,95 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { credentialInput, fetchUser, hasCredential, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
+
+/** Fake fetch answering from a queue of [urlPart, body, status?]. */
+function fakeFetch(queue: [string, unknown, number?][]): typeof fetch & { calls: string[] } {
+  const calls: string[] = []
+  const f = (async (url: string) => {
+    calls.push(String(url))
+    const next = queue.shift()
+    if (!next || !String(url).includes(next[0])) throw new Error(`unexpected request ${url}`)
+    return { ok: (next[2] ?? 200) < 400, status: next[2] ?? 200, json: async () => next[1] } as Response
+  }) as typeof fetch & { calls: string[] }
+  f.calls = calls
+  return f
+}
+
+const noSleep = async (): Promise<void> => {}
+
+describe('github device flow', () => {
+  it('starts the flow', async () => {
+    const f = fakeFetch([['/login/device/code', { device_code: 'D', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', interval: 5, expires_in: 900 }]])
+    expect(await startDeviceFlow('cid', f)).toEqual({ deviceCode: 'D', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', interval: 5, expiresIn: 900 })
+  })
+
+  it('surfaces a bad client id', async () => {
+    const f = fakeFetch([['/login/device/code', { error: 'device_flow_disabled', error_description: 'Device Flow must be explicitly enabled' }, 400]])
+    await expect(startDeviceFlow('cid', f)).rejects.toThrow('Device Flow must be explicitly enabled')
+  })
+
+  it('polls through pending and slow_down until a token arrives', async () => {
+    const f = fakeFetch([
+      ['/login/oauth/access_token', { error: 'authorization_pending' }],
+      ['/login/oauth/access_token', { error: 'slow_down', interval: 10 }],
+      ['/login/oauth/access_token', { access_token: 'gho_x' }]
+    ])
+    const dc = { deviceCode: 'D', userCode: 'U', verificationUri: '', interval: 5, expiresIn: 900 }
+    expect(await pollForToken('cid', dc, () => false, f, noSleep)).toBe('gho_x')
+    expect(f.calls).toHaveLength(3)
+  })
+
+  it('stops when cancelled or denied', async () => {
+    const dc = { deviceCode: 'D', userCode: 'U', verificationUri: '', interval: 5, expiresIn: 900 }
+    await expect(pollForToken('cid', dc, () => true, fakeFetch([]), noSleep)).rejects.toThrow('cancelled')
+    const denied = fakeFetch([['/login/oauth/access_token', { error: 'access_denied', error_description: 'denied by user' }]])
+    await expect(pollForToken('cid', dc, () => false, denied, noSleep)).rejects.toThrow('denied by user')
+  })
+
+  it('falls back to the primary email, then the noreply address', async () => {
+    const withEmails = fakeFetch([
+      ['/user', { login: 'octo', id: 1, name: null, email: null }],
+      ['/user/emails', [{ email: 'a@x.com', primary: false }, { email: 'p@x.com', primary: true }]]
+    ])
+    expect(await fetchUser('t', withEmails)).toEqual({ login: 'octo', name: 'octo', email: 'p@x.com' })
+    const none = fakeFetch([
+      ['/user', { login: 'octo', id: 7, name: 'Octo Cat', email: null }],
+      ['/user/emails', []]
+    ])
+    expect((await fetchUser('t', none)).email).toBe('7+octo@users.noreply.github.com')
+  })
+})
+
+describe('github credentials go to git\'s credential helper', () => {
+  // Isolate from the real keychain: a throwaway global config using the plain-file `store` helper.
+  const dir = mkdtempSync(join(tmpdir(), 'gitclient-cred-'))
+  const store = join(dir, 'creds')
+  const saved = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM }
+  beforeAll(() => {
+    writeFileSync(join(dir, 'gitconfig'), `[credential]\n\thelper = store --file=${store.replace(/\\/g, '/')}\n`)
+    process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig')
+    process.env.GIT_CONFIG_NOSYSTEM = '1'
+  })
+  afterAll(() => {
+    process.env.GIT_CONFIG_GLOBAL = saved.g
+    process.env.GIT_CONFIG_NOSYSTEM = saved.s
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('formats the credential protocol input', () => {
+    expect(credentialInput('octo', 'tok')).toBe('protocol=https\nhost=github.com\nusername=octo\npassword=tok\n\n')
+  })
+
+  it('stores two accounts side by side and removes one', async () => {
+    await storeCredential(dir, 'work-acc', 'tok1')
+    await storeCredential(dir, 'home-acc', 'tok2')
+    expect(readFileSync(store, 'utf8')).toContain('work-acc:tok1@github.com')
+    expect(await hasCredential(dir, 'work-acc')).toBe(true)
+    expect(await hasCredential(dir, 'home-acc')).toBe(true)
+    await removeCredential(dir, 'work-acc')
+    expect(await hasCredential(dir, 'work-acc')).toBe(false)
+    expect(await hasCredential(dir, 'home-acc')).toBe(true)
+  })
+})

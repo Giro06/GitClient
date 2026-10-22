@@ -43,7 +43,6 @@ button.danger { background: var(--red); border-color: var(--red); color: #fff; }
 
 /* ---------- welcome ---------- */
 .welcome { height: 100%; display: grid; place-items: center; background: radial-gradient(ellipse at top, #232832, var(--bg)); }
-.welcome-drag { position: fixed; top: 0; left: 0; right: 0; height: 40px; -webkit-app-region: drag; }
 .welcome-card { width: 560px; }
 .logo { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
 .logo h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -0.5px; }
@@ -344,3 +343,11 @@ body.darwin .tabbar { padding-left: 78px; }
 .profiles-form .row { display: flex; gap: 6px; }
 .profiles-form .row input { flex: 1; }
 .profiles-colors { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+
+.toast-detail { margin: 6px 0 0; font: 11px/1.4 var(--mono); color: var(--fg3); white-space: pre-wrap; max-height: 80px; overflow: auto; }
+.toast-actions { display: flex; gap: 6px; margin-top: 8px; }
+.gh-login { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0; }
+.gh-code { font: 700 28px/1 var(--mono); letter-spacing: 4px; background: var(--bg); border: 1px dashed var(--accent); border-radius: 8px; padding: 14px 22px; user-select: all; cursor: pointer; }
+.gh-wait { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12px; }
+.gh-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--green); }
+.gh-btn { background: #24292f; border-color: #3d444d; color: #fff; display: inline-flex; align-items: center; gap: 8px; }

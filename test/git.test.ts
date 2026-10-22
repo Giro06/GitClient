@@ -8,7 +8,9 @@ afterEach(() => r?.cleanup())
 describe('git service', () => {
   it('handles an empty (unborn) repo', async () => {
     r = tempRepo()
+    r.sh('remote', 'add', 'origin', 'https://example.com/never-fetched.git')
     const s = await snapshot(r.dir)
+    expect(s.remotes).toEqual(['origin']) // known before any fetch created remote refs
     expect(s.commits).toEqual([])
     expect(s.status.head).toBeNull()
     expect(s.status.branch).toBe('main')
@@ -80,6 +82,7 @@ describe('git service', () => {
     const s = await snapshot(r.dir)
     expect(s.status).toMatchObject({ branch: 'work', upstream: 'origin/main', ahead: 1, behind: 1 })
     expect(s.refs.find((x) => x.name === 'origin/main')?.kind).toBe('remote')
+    expect(s.remotes).toEqual(['origin'])
     origin.cleanup()
   })
 

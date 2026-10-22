@@ -3,7 +3,9 @@ import { execFileSync, spawn } from 'node:child_process'
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, FSWatcher, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
-import type { DiffSource, GitResult } from '../shared/types'
+import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
+import type { DeviceLogin, DiffSource, GitResult, Settings } from '../shared/types'
+import { fetchUser, hasCredential, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
 import { applyPatch, commitDetail, diff, git, isRepo, repoRoot, snapshot, stagedDiff } from './git'
 
 // GUI apps on macOS start with a minimal PATH; borrow the login shell's so git/claude/brew tools resolve.
@@ -18,12 +20,42 @@ if (process.platform === 'darwin') {
 }
 
 let win: BrowserWindow | null = null
+
+// Test/dev hooks: isolated profile dir, a stand-in `claude` binary, and main-process errors on stderr
+// (instead of a blocking dialog) so E2E tests can assert the app never crashed.
+if (process.env.GITCLIENT_USER_DATA) app.setPath('userData', process.env.GITCLIENT_USER_DATA)
+const CLAUDE_BIN = process.env.GITCLIENT_CLAUDE_BIN || 'claude'
+if (process.env.GITCLIENT_TEST) {
+  process.on('uncaughtException', (err) => console.error('UNCAUGHT_MAIN', err))
+  process.on('unhandledRejection', (err) => console.error('UNCAUGHT_MAIN', err))
+}
+
+/** Send to the window only while it exists (macOS keeps the app alive after the window closes). */
+function sendToWindow(channel: string, ...args: unknown[]): void {
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args)
+}
 let lang: 'en' | 'tr' = 'en'
 const MSG = {
   en: { notRepo: (n: string) => `${n} is not a git repository.`, initQ: 'Initialize a new repository here?', cancel: 'Cancel', claudeFail: (m: string) => `Could not run claude: ${m}`, nothingStaged: 'Nothing staged.' },
   tr: { notRepo: (n: string) => `${n} bir git reposu değil.`, initQ: 'Burada yeni bir repo başlatılsın mı?', cancel: 'İptal', claudeFail: (m: string) => `claude çalıştırılamadı: ${m}`, nothingStaged: 'Stage edilmiş değişiklik yok.' }
 }
 const msg = () => MSG[lang]
+
+// ---------- settings ----------
+const settingsFile = (): string => join(app.getPath('userData'), 'settings.json')
+function loadSettings(): Settings {
+  let s: Partial<Settings> = {}
+  try {
+    s = JSON.parse(readFileSync(settingsFile(), 'utf8'))
+  } catch {
+    /* first run */
+  }
+  return { githubClientId: s.githubClientId || process.env.GITCLIENT_GITHUB_CLIENT_ID || DEFAULT_GITHUB_CLIENT_ID }
+}
+
+// ---------- github device flow ----------
+const pendingLogins = new Map<string, DeviceLogin>()
+let loginCancelled = false
 
 // ---------- recent repos ----------
 const recentFile = (): string => join(app.getPath('userData'), 'recent.json')
@@ -55,15 +87,15 @@ function watchRepo(repo: string): void {
     entry.w = watch(repo, { recursive: true }, (_ev, file) => {
       if (file) {
         const f = file.toString()
-        // Inside .git only refs/HEAD/index changes matter; object writes and lock files are noise.
+        // Inside .git only refs/HEAD/index/config (remotes, identity) matter; object writes and lock files are noise.
         if (f === '.git' || f.startsWith(gitSeg)) {
           const rest = f.slice(gitSeg.length)
-          if (!(rest === 'HEAD' || rest === 'index' || rest.startsWith('refs') || rest.endsWith('_HEAD') || rest === 'packed-refs'))
+          if (!(rest === 'HEAD' || rest === 'index' || rest === 'config' || rest.startsWith('refs') || rest.endsWith('_HEAD') || rest === 'packed-refs'))
             return
         } else if (f.includes('node_modules')) return
       }
       if (entry.timer) clearTimeout(entry.timer)
-      entry.timer = setTimeout(() => win?.webContents.send('repo-changed', repo), 250)
+      entry.timer = setTimeout(() => sendToWindow('repo-changed', repo), 250)
     })
     watchers.set(repo, entry)
   } catch {
@@ -107,7 +139,7 @@ function defaultShell(): { file: string; args: string[] } {
 // ---------- claude headless ----------
 function runClaude(cwd: string, prompt: string, input: string): Promise<GitResult> {
   return new Promise((resolve) => {
-    const child = spawn('claude', ['-p', prompt], { cwd, shell: process.platform === 'win32', windowsHide: true })
+    const child = spawn(CLAUDE_BIN, ['-p', prompt], { cwd, shell: process.platform === 'win32', windowsHide: true })
     let out = ''
     let err = ''
     child.stdout.on('data', (d) => (out += d))
@@ -163,6 +195,42 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('save-profiles', (_e, p: unknown) => writeFileSync(join(app.getPath('userData'), 'profiles.json'), JSON.stringify(p, null, 2)))
+  ipcMain.handle('get-settings', () => loadSettings())
+  ipcMain.handle('set-settings', (_e, patch: Partial<Settings>) => {
+    const next = { ...loadSettings(), ...patch }
+    writeFileSync(settingsFile(), JSON.stringify(next, null, 2))
+    return next
+  })
+  ipcMain.handle('github-start', async () => {
+    const { githubClientId } = loadSettings()
+    if (!githubClientId) return { ok: false, error: 'no-client-id' }
+    try {
+      const login = await startDeviceFlow(githubClientId)
+      pendingLogins.set(login.deviceCode, login)
+      loginCancelled = false
+      shell.openExternal(login.verificationUri)
+      return { ok: true, login }
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) }
+    }
+  })
+  ipcMain.handle('github-wait', async (_e, deviceCode: string) => {
+    const dc = pendingLogins.get(deviceCode)
+    if (!dc) return { ok: false, error: 'unknown device code' }
+    try {
+      const token = await pollForToken(loadSettings().githubClientId, dc, () => loginCancelled)
+      const account = await fetchUser(token)
+      await storeCredential(app.getPath('home'), account.login, token)
+      return { ok: true, account }
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) }
+    } finally {
+      pendingLogins.delete(deviceCode)
+    }
+  })
+  ipcMain.on('github-cancel', () => (loginCancelled = true))
+  ipcMain.handle('github-logout', (_e, login: string) => removeCredential(app.getPath('home'), login))
+  ipcMain.handle('github-has-credential', (_e, login: string) => hasCredential(app.getPath('home'), login))
   ipcMain.handle('recent-repos', () => loadRecent())
   ipcMain.handle('remove-recent', (_e, p: string) => saveRecent(loadRecent().filter((x) => x !== p)))
   ipcMain.handle('snapshot', async (_e, repo: string) => {
@@ -217,17 +285,29 @@ function registerIpc(): void {
         env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>
       })
     } catch (err) {
-      e.sender.send('pty-data', id, `\x1b[31m${file}: ${String(err)}\x1b[0m\r\n`)
-      e.sender.send('pty-exit', id)
+      if (!e.sender.isDestroyed()) {
+        e.sender.send('pty-data', id, `\x1b[31m${file}: ${String(err)}\x1b[0m\r\n`)
+        e.sender.send('pty-exit', id)
+      }
       return
     }
     terms.set(id, t)
-    t.onData((d) => e.sender.send('pty-data', id, d))
+    // node-pty calls these from native code: an exception escaping here aborts the whole process
+    // (e.g. a send to a webContents destroyed during shutdown), so they must never throw.
+    const sender = e.sender
+    const safeSend = (channel: string, ...args: unknown[]): void => {
+      try {
+        if (!quitting && !sender.isDestroyed()) sender.send(channel, ...args)
+      } catch {
+        /* window gone */
+      }
+    }
+    t.onData((d) => safeSend('pty-data', id, d))
     t.onExit(() => {
       if (terms.get(id) === t) terms.delete(id)
-      if (!e.sender.isDestroyed()) e.sender.send('pty-exit', id)
+      safeSend('pty-exit', id)
     })
-    if (command) setTimeout(() => t.write(command + '\r'), 300)
+    if (command) setTimeout(() => t.write((command === 'claude' ? CLAUDE_BIN : command) + '\r'), 300)
   })
   ipcMain.on('pty-write', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty-resize', (_e, id: string, cols: number, rows: number) => {
@@ -257,6 +337,17 @@ function createWindow(): void {
       sandbox: false,
       contextIsolation: true
     }
+  })
+  // Window gone: stop everything that would still try to talk to it.
+  win.on('closed', () => {
+    win = null
+    for (const [repo, w] of watchers) {
+      if (w.timer) clearTimeout(w.timer)
+      w.w.close()
+      watchers.delete(repo)
+    }
+    for (const t of terms.values()) t.kill()
+    terms.clear()
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -291,7 +382,30 @@ app.whenReady().then(() => {
   })
 })
 
+// Terminals must be dead before Node tears down its environment; a pty exit callback firing during
+// teardown aborts Electron ("Electron quit unexpectedly"). Kill them, wait for their exits, then quit.
+let quitting = false
+app.on('before-quit', (e) => {
+  if (!terms.size) return
+  e.preventDefault()
+  quitting = true
+  const pending = [...terms.values()]
+  terms.clear()
+  let left = pending.length
+  const done = (): void => {
+    if (--left === 0) setImmediate(() => app.quit())
+  }
+  for (const t of pending) {
+    t.onExit(done)
+    try {
+      t.kill()
+    } catch {
+      done()
+    }
+  }
+  setTimeout(() => app.exit(0), 1500) // never hang on a stuck child
+})
+
 app.on('window-all-closed', () => {
-  for (const t of terms.values()) t.kill()
   if (process.platform !== 'darwin') app.quit()
 })
