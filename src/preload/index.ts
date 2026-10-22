@@ -11,6 +11,7 @@ const api: Api = {
   openRepoDialog: () => ipcRenderer.invoke('open-repo-dialog'),
   pickDirectory: () => ipcRenderer.invoke('pick-directory'),
   recentRepos: () => ipcRenderer.invoke('recent-repos'),
+  localRepos: (rescan) => ipcRenderer.invoke('local-repos', rescan),
   removeRecent: (p) => ipcRenderer.invoke('remove-recent', p),
   snapshot: (repo, filter) => ipcRenderer.invoke('snapshot', repo, filter),
   commitDetail: (repo, hash) => ipcRenderer.invoke('commit-detail', repo, hash),

@@ -1,12 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execFileSync, spawn } from 'node:child_process'
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, FSWatcher, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs'
-import { basename, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
 import { diagnoseRepoAccess, fetchOrgs, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
-import { applyPatch, blame, changedFiles, commitDetail, diff, fileHistory, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
+import { applyPatch, blame, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
@@ -56,7 +56,7 @@ function loadSettings(): Settings {
   } catch {
     /* first run */
   }
-  return { githubClientId: s.githubClientId || process.env.GITCLIENT_GITHUB_CLIENT_ID || DEFAULT_GITHUB_CLIENT_ID }
+  return { githubClientId: s.githubClientId || process.env.GITCLIENT_GITHUB_CLIENT_ID || DEFAULT_GITHUB_CLIENT_ID, scanRoots: s.scanRoots ?? [] }
 }
 
 // ---------- persisted UI prefs (tabs, panels, widths, language, window bounds) ----------
@@ -309,6 +309,19 @@ function registerIpc(): void {
   })
   ipcMain.handle('github-logout', (_e, login: string) => removeCredential(app.getPath('home'), login))
   ipcMain.handle('github-has-credential', (_e, login: string) => hasCredential(app.getPath('home'), login))
+  ipcMain.handle('local-repos', async (_e, rescan?: boolean) => {
+    // Usual places people keep code, plus any folder added in settings. Tests point this at a temp dir.
+    const home = app.getPath('home')
+    const roots = process.env.GITCLIENT_SCAN_ROOTS
+      ? process.env.GITCLIENT_SCAN_ROOTS.split(delimiter)
+      : [...['Documents', 'Desktop', 'Developer', 'Projects', 'projects', 'code', 'Code', 'src', 'repos', 'GitHub', 'git', 'work'].map((d) => join(home, d)), ...(loadSettings().scanRoots ?? [])]
+    const cached = prefs().localRepos as { repos: unknown[]; at: number } | undefined
+    if (!rescan && cached) return { repos: cached.repos, roots }
+    const paths = new Set([...(await findRepos(roots)), ...loadRecent()])
+    const repos = await describeRepos([...paths].filter((p) => existsSync(p)))
+    setPref('localRepos', { repos, at: Date.now() })
+    return { repos, roots }
+  })
   ipcMain.handle('recent-repos', () => loadRecent())
   ipcMain.handle('remove-recent', (_e, p: string) => saveRecent(loadRecent().filter((x) => x !== p)))
   ipcMain.handle('snapshot', async (_e, repo: string, filter?: GraphFilter) => {
@@ -322,7 +335,7 @@ function registerIpc(): void {
   ipcMain.handle('rebase-interactive', (_e, repo: string, onto: string, steps: RebaseStep[]) =>
     rebaseInteractive(repo, onto, steps, { node: process.execPath, script: editorScript(), tmpDir: mkdtempSync(join(tmpdir(), 'gitclient-rebase-')) })
   )
-  ipcMain.on('show-in-folder', (_e, repo: string, p: string) => shell.showItemInFolder(insideRepo(repo, p)))
+  ipcMain.on('show-in-folder', (_e, repo: string, p: string) => shell.showItemInFolder(p === '.' ? repo : insideRepo(repo, p)))
   ipcMain.on('zoom', (e, step: number) => e.sender.setZoomLevel(step === 0 ? 0 : e.sender.getZoomLevel() + step * 0.5))
   ipcMain.handle('file-history', (_e, repo: string, path: string) => fileHistory(repo, path))
   ipcMain.handle('blame', (_e, repo: string, path: string, rev?: string) => blame(repo, path, rev))

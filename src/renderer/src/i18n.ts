@@ -441,6 +441,16 @@ const en = {
 
   selectSomething: 'Select a commit to see its details, or the // WIP row to commit.',
 
+  hubTitle: 'Repositories on this computer and on GitHub (⌘⇧O)',
+  hubButton: 'Repos',
+  hubSearch: 'Find a repository: name, folder, owner…',
+  hubRescan: 'Look for repositories again',
+  hubRecent: 'Recent',
+  hubLocal: 'This computer',
+  hubOpen: 'open',
+  hubScanned: 'Looking in {n} folders',
+  hubAddFolder: 'Add folder…',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -873,6 +883,16 @@ const tr: Record<Key, string> = {
   viewAsTree: 'Ağaç olarak göster',
 
   selectSomething: "Detayları görmek için bir commit, commit atmak için // WIP satırını seç.",
+
+  hubTitle: "Bilgisayardaki ve GitHub'daki repolar (⌘⇧O)",
+  hubButton: 'Repolar',
+  hubSearch: 'Repo bul: ad, klasör, sahip…',
+  hubRescan: 'Repoları yeniden ara',
+  hubRecent: 'Son açılanlar',
+  hubLocal: 'Bu bilgisayar',
+  hubOpen: 'açık',
+  hubScanned: '{n} klasörde aranıyor',
+  hubAddFolder: 'Klasör ekle…',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

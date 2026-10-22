@@ -3,11 +3,11 @@ import type { Profile, RemoteRepo } from '../../../shared/types'
 import { api } from '../api'
 import { relTime } from '../format'
 import { t } from '../i18n'
-import { applyProfileCommands } from '../profiles'
+import { cloneWithAccount } from '../cloning'
 import { getPref, setPref } from '../prefs'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
-import { applyProfile, ProfilesModal, useProfiles } from './Profiles'
+import { ProfilesModal, useProfiles } from './Profiles'
 
 const ORG_ACCESS_URL = 'https://github.com/settings/connections/applications/'
 
@@ -81,15 +81,10 @@ export function CloneGitHub({ onOpen, onClose }: { onOpen(path: string): void; o
     if (!account) return
     const target = dir ?? (await pickDir())
     if (!target) return
-    const url = account.sshKey ? r.sshUrl : r.cloneUrl
-    const cfg = applyProfileCommands(account)
-      .filter((a) => !a.includes('--unset-all') && (a[2] === 'credential.username' || a[2] === 'core.sshCommand'))
-      .map((a) => `${a[2]}=${a[3]}`)
     setCloning(r.fullName)
-    const res = await api.clone(url, target, cfg)
+    const res = await cloneWithAccount(r, account, target)
     setCloning(null)
     if (!res.ok || !res.path) return ui.toast(res.err.trim() || t('cloneFailed'), 'error', { detail: res.err })
-    await applyProfile(res.path, account)
     ui.toast(res.existed ? t('cloneAlreadyThere', { path: res.path }) : t('cloneDone', { name: r.fullName }), 'success')
     onOpen(res.path)
     onClose()

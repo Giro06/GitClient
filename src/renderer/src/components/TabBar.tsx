@@ -15,15 +15,21 @@ interface Props {
   onCloseRight(id: string): void
   onReopen(): void
   canReopen: boolean
+  hubOpen: boolean
+  onToggleHub(): void
 }
 
 const TAB_MIME = 'application/x-gitclient-tab'
 
-export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove, onCloseOthers, onCloseRight, onReopen, canReopen }: Props) {
+export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove, onCloseOthers, onCloseRight, onReopen, canReopen, hubOpen, onToggleHub }: Props) {
   const ui = useUi()
   const [over, setOver] = useState<number | null>(null)
   return (
     <div className="tabbar">
+      <button className={`hub-toggle${hubOpen ? ' on' : ''}`} title={t('hubTitle')} onClick={onToggleHub}>
+        <Icon name="repos" size={15} />
+        <span>{t('hubButton')}</span>
+      </button>
       <div className="tabs">
         {tabs.map((tab, i) => {
           const name = tab.repo ? tab.repo.split(/[\\/]/).pop() : t('newTab')

@@ -56,6 +56,16 @@ export interface RepoStatus {
 
 export interface Settings {
   githubClientId: string
+  /** extra folders to look for repositories in (besides the usual ones in the home folder) */
+  scanRoots?: string[]
+}
+
+export interface LocalRepo {
+  path: string
+  name: string
+  remoteUrl: string | null
+  branch: string | null
+  lastCommit: number
 }
 
 export interface DeviceLogin {
@@ -200,6 +210,8 @@ export interface Api {
   openRepoDialog(): Promise<string | null>
   pickDirectory(): Promise<string | null>
   recentRepos(): Promise<string[]>
+  /** Repositories found on this computer (cached; `rescan` walks the folders again). */
+  localRepos(rescan?: boolean): Promise<{ repos: LocalRepo[]; roots: string[] }>
   removeRecent(path: string): Promise<void>
   snapshot(repo: string, filter?: GraphFilter): Promise<RepoSnapshot>
   commitDetail(repo: string, hash: string): Promise<CommitDetail>

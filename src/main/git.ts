@@ -404,3 +404,64 @@ export async function rebaseInteractive(
 }
 
 export type { StatusFile }
+
+export interface LocalRepo {
+  path: string
+  name: string
+  remoteUrl: string | null
+  branch: string | null
+  lastCommit: number // unix seconds, 0 = no commits
+}
+
+// Folders never worth descending into when looking for repositories.
+const SKIP_DIRS = new Set(['node_modules', 'Library', 'Temp', 'Logs', 'obj', 'Build', 'Builds', 'dist', 'out', 'build', 'Pods', 'DerivedData', 'Applications', 'Movies', 'Music', 'Pictures', 'vendor', 'venv', '__pycache__'])
+
+/** Find git repositories under `roots` (depth-limited; does not look inside a repo once found). */
+export async function findRepos(roots: string[], maxDepth = 4): Promise<string[]> {
+  const { readdir, stat } = await import('node:fs/promises')
+  const found = new Set<string>()
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    let entries: import('node:fs').Dirent[]
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    if (entries.some((e) => e.name === '.git')) {
+      found.add(dir)
+      return
+    }
+    if (depth >= maxDepth) return
+    await Promise.all(
+      entries
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name) && !e.name.endsWith('.app'))
+        .map((e) => walk(join(dir, e.name), depth + 1))
+    )
+  }
+  for (const r of roots) {
+    try {
+      if ((await stat(r)).isDirectory()) await walk(r, 0)
+    } catch {
+      /* root missing */
+    }
+  }
+  return [...found].sort((a, b) => a.localeCompare(b))
+}
+
+/** Name, remote, branch and last commit time for each repo (a few cheap git calls, 8 repos at a time). */
+export async function describeRepos(paths: string[]): Promise<LocalRepo[]> {
+  const out: LocalRepo[] = []
+  const queue = [...paths]
+  const worker = async (): Promise<void> => {
+    for (let p = queue.shift(); p; p = queue.shift()) {
+      const [remote, branch, last] = await Promise.all([
+        gitOut(p, ['config', '--get', 'remote.origin.url']),
+        gitOut(p, ['symbolic-ref', '-q', '--short', 'HEAD']),
+        gitOut(p, ['log', '-1', '--format=%ct'])
+      ])
+      out.push({ path: p, name: basename(p), remoteUrl: remote.trim() || null, branch: branch.trim() || null, lastCommit: Number(last.trim()) || 0 })
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
+  return out.sort((a, b) => b.lastCommit - a.lastCommit)
+}

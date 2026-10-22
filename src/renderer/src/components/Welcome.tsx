@@ -4,6 +4,7 @@ import { PromptField, useUi } from '../ui'
 import { t } from '../i18n'
 import { applyProfileCommands, matchProfile } from '../profiles'
 import { CloneGitHub } from './CloneGitHub'
+import { RepoHub } from './RepoHub'
 import { applyProfile, useProfiles } from './Profiles'
 
 export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
@@ -78,27 +79,9 @@ export function Welcome({ onOpen }: { onOpen: (path: string) => void }) {
           <button onClick={clone} disabled={cloning}>{cloning ? t('cloning') : t('clone')}</button>
           <button onClick={init}>{t('initRepo')}</button>
         </div>
-        {recent.length > 0 && (
-          <div className="recent">
-            <h4>{t('recent')}</h4>
-            {recent.map((p) => (
-              <div key={p} className="recent-item" onClick={() => onOpen(p)}>
-                <span className="recent-name">{p.split(/[\\/]/).pop()}</span>
-                <span className="recent-path">{p}</span>
-                <span
-                  className="recent-x"
-                  title={t('removeFromList')}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    api.removeRecent(p).then(() => setRecent(recent.filter((x) => x !== p)))
-                  }}
-                >
-                  ×
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="welcome-hub">
+          <RepoHub onOpen={onOpen} />
+        </div>
       </div>
       {ghClone && <CloneGitHub onOpen={onOpen} onClose={() => setGhClone(false)} />}
     </div>

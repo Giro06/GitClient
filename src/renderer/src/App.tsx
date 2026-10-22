@@ -15,6 +15,7 @@ import { Sidebar } from './components/Sidebar'
 import { TabBar } from './components/TabBar'
 import { TerminalPanel } from './components/TerminalPanel'
 import { Toolbar } from './components/Toolbar'
+import { RepoHub } from './components/RepoHub'
 import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
@@ -61,6 +62,12 @@ export default function App() {
 
 function Shell() {
   const [{ tabs, active }, setState] = useState(loadTabs)
+  const [hubOpen, setHubOpen] = useState(false)
+  useEffect(() => {
+    const h = (): void => setHubOpen((o) => !o)
+    window.addEventListener('toggle-hub', h)
+    return () => window.removeEventListener('toggle-hub', h)
+  }, [])
 
   useEffect(() => {
     setPref('tabs', { repos: tabs.map((x) => x.repo), active: tabs.findIndex((x) => x.id === active) })
@@ -158,7 +165,22 @@ function Shell() {
         onCloseRight={closeRight}
         onReopen={reopenClosed}
         canReopen={closedRef.current.length > 0}
+        hubOpen={hubOpen}
+        onToggleHub={() => setHubOpen((o) => !o)}
       />
+      {hubOpen && (
+        <div className="hub-drawer-backdrop" onMouseDown={() => setHubOpen(false)} onKeyDown={(e) => e.key === 'Escape' && setHubOpen(false)}>
+          <aside className="hub-drawer" onMouseDown={(e) => e.stopPropagation()}>
+            <RepoHub
+              openRepos={tabs.map((x) => x.repo).filter((x): x is string => !!x)}
+              onOpen={(p) => {
+                setHubOpen(false)
+                addTab(p)
+              }}
+            />
+          </aside>
+        </div>
+      )}
       {/* Inactive tabs stay mounted so their terminals and state survive tab switches. */}
       {tabs.map((tab) => (
         <div key={tab.id} className="tab-page" style={{ display: tab.id === active ? 'flex' : 'none' }}>
@@ -354,7 +376,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         fn()
       }
       if (mod && e.shiftKey && k === 'p') return go(() => setPalette(true))
-      if (mod && e.shiftKey && k === 'o') return go(() => setPalette(true))
+      if (mod && e.shiftKey && k === 'o') return go(() => window.dispatchEvent(new Event('toggle-hub')))
       if (mod && (k === '=' || k === '+')) return go(() => api.zoom(1))
       if (mod && k === '-') return go(() => api.zoom(-1))
       if (mod && k === '0') return go(() => api.zoom(0))
