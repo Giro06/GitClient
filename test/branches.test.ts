@@ -21,6 +21,9 @@ describe('branch naming', () => {
     ["Merge branch 'hotfix'", 'hotfix'],
     ['Merge pull request #12 from chefgamestudio/feature/shop', 'feature/shop'],
     ["Merge remote-tracking branch 'origin/develop'", 'develop'],
+    ['Merge des_mustafa: L24-L50 longer filler detours', 'des_mustafa'],
+    ["Merge origin/art_toygar (Toygar's main sync)", 'art_toygar'],
+    ['Merge origin/main into des_mustafa', 'main'],
     ['Fix camera', null]
   ])('%s', (subject, name) => expect(mergedBranchName(subject)).toBe(name))
 

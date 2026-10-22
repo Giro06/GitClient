@@ -35,8 +35,8 @@ export function mergedBranchName(subject: string): string | null {
     /^Merge pull request #\d+ from [^/\s]+\/(\S+)/,
     /^Merge remote-tracking branch '(?:[^/']+\/)?([^']+)'/,
     /^Merge branch '([^']+)'/,
-    /^Merged? (?:in )?(\S+) into /i,
-    /^Merge (\S+)$/
+    /^Merged? (?:in )?(?:origin\/)?(\S+) into /i,
+    /^Merge (?:remote-tracking branch )?(?:origin\/)?([\w./-]+?)(?::|\s\(|$)/
   ]
   for (const re of patterns) {
     const m = re.exec(subject)
