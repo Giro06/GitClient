@@ -179,13 +179,13 @@ test.describe('branch actions', () => {
 
   test('set upstream and push a branch to a remote', async ({ app, repo }) => {
     await pick(app.page, sidebarItem(app.page, 'behind'), 'Set Upstream')
-    await app.page.getByRole('button', { name: 'OK' }).click()
+    await app.page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => safe(() => repo.sh('rev-parse', '--abbrev-ref', 'behind@{upstream}')).trim()).toBe('origin/behind')
   })
 
   test('delete a branch together with its remote branch', async ({ app, repo }) => {
     await pick(app.page, sidebarItem(app.page, 'feature'), 'Delete feature and origin/feature')
-    await app.page.getByRole('button', { name: 'Yes' }).click()
+    await app.page.getByRole('button', { name: 'Yes', exact: true }).click()
     await expect.poll(() => repo.sh('branch', '-a', '--format=%(refname:short)')).not.toContain('feature')
   })
 
@@ -211,7 +211,7 @@ test.describe('branch actions', () => {
     const panel = page.locator('.irb')
     await expect(panel.locator('.irb-row')).toHaveCount(2)
     await panel.locator('.irb-row', { hasText: 'F2 feature more' }).locator('select').selectOption('squash')
-    await panel.getByRole('button', { name: 'Start Rebase' }).click()
+    await panel.getByRole('button', { name: 'Start Rebase', exact: true }).click()
     await expect.poll(() => log(repo).slice(0, 4)).toEqual(['F1 feature start', 'C main more', 'B main work', 'A init'])
     // the subjects match mid-rebase too (after the pick, before the squash), so wait for the final message
     await expect.poll(() => safe(() => repo.sh('log', '-1', '--format=%B'))).toContain('F2 feature more') // squash keeps both messages
@@ -224,14 +224,14 @@ test.describe('commit actions', () => {
     await pick(app.page, row(app.page, 'B main work'), 'Create annotated tag here')
     await app.page.getByLabel('Tag name').fill('v2')
     await app.page.getByLabel('Message').fill('second release')
-    await app.page.getByRole('button', { name: 'OK' }).click()
+    await app.page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => repo.sh('for-each-ref', '--format=%(objecttype)', 'refs/tags/v2').trim()).toBe('tag')
   })
 
   test('edit the message of an older commit (reword)', async ({ app, repo }) => {
     await pick(app.page, row(app.page, 'B main work'), 'Edit commit message')
     await app.page.getByLabel('Summary').fill('B reworded')
-    await app.page.getByRole('button', { name: 'OK' }).click()
+    await app.page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => log(repo)).toEqual(['C main more', 'B reworded', 'A init'])
     expect(repo.sh('stash', 'list')).toContain('saved work') // untouched
   })
@@ -241,7 +241,7 @@ test.describe('commit actions', () => {
     await expect.poll(() => log(repo)).toEqual(['B main work', 'A init'])
     expect(repo.sh('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort()).toEqual(['b.txt', 'c.txt'])
     await pick(app.page, row(app.page, 'B main work'), 'Drop commit')
-    await app.page.getByRole('button', { name: 'Yes' }).click()
+    await app.page.getByRole('button', { name: 'Yes', exact: true }).click()
     await expect.poll(() => log(repo)).toEqual(['A init'])
   })
 
@@ -271,7 +271,7 @@ test.describe('stash, tag, file, remote actions', () => {
   test('edit a stash message', async ({ app, repo }) => {
     await pick(app.page, app.page.locator('.tab-page:visible .sb-item', { hasText: 'saved work' }), 'Edit stash message')
     await app.page.getByLabel('Message').fill('renamed stash')
-    await app.page.getByRole('button', { name: 'OK' }).click()
+    await app.page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => safe(() => repo.sh('stash', 'list'))).toContain('renamed stash')
     expect(repo.sh('stash', 'list').trim().split('\n')).toHaveLength(1)
   })
@@ -281,7 +281,7 @@ test.describe('stash, tag, file, remote actions', () => {
     await pick(app.page, sidebarItem(app.page, 'v1'), 'Push tag to remote')
     await expect.poll(() => execFileSync('git', ['-C', bareOf.get(repo.dir)!, 'tag'], { encoding: 'utf8' }).trim()).toBe('v1')
     await pick(app.page, sidebarItem(app.page, 'v1'), 'Delete v1 from origin')
-    await app.page.getByRole('button', { name: 'Yes' }).click()
+    await app.page.getByRole('button', { name: 'Yes', exact: true }).click()
     await expect.poll(() => execFileSync('git', ['-C', bareOf.get(repo.dir)!, 'tag'], { encoding: 'utf8' }).trim()).toBe('')
   })
 
@@ -297,14 +297,14 @@ test.describe('stash, tag, file, remote actions', () => {
     await page.locator('.tab-page:visible .sb-header', { hasText: 'REMOTE' }).locator('.sb-add').click()
     await page.getByLabel('Name').fill('upstream')
     await page.getByLabel('URL').fill('https://example.com/a.git')
-    await page.getByRole('button', { name: 'OK' }).click()
+    await page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => repo.sh('remote').trim().split('\n').sort()).toEqual(['origin', 'upstream'])
     await pick(page, page.locator('.tab-page:visible .sb-folder', { hasText: 'upstream' }), 'Edit upstream')
     await page.getByLabel('URL').fill('https://example.com/b.git')
-    await page.getByRole('button', { name: 'OK' }).click()
+    await page.getByRole('button', { name: 'OK', exact: true }).click()
     await expect.poll(() => repo.sh('remote', 'get-url', 'upstream').trim()).toBe('https://example.com/b.git')
     await pick(page, page.locator('.tab-page:visible .sb-folder', { hasText: 'upstream' }), 'Remove upstream')
-    await page.getByRole('button', { name: 'Yes' }).click()
+    await page.getByRole('button', { name: 'Yes', exact: true }).click()
     await expect.poll(() => repo.sh('remote').trim()).toBe('origin')
   })
 })
@@ -314,7 +314,7 @@ test.describe('work in progress', () => {
     repo.write('shared.txt', 'local edit\n')
     await expect(app.page.locator('.g-row.wip')).toBeVisible()
     await app.page.locator('.tab-page:visible .sb-item', { hasText: 'feature' }).first().dblclick()
-    await app.page.getByRole('button', { name: 'Stash and continue' }).click()
+    await app.page.getByRole('button', { name: 'Stash and continue', exact: true }).click()
     await expect.poll(() => repo.sh('branch', '--show-current').trim()).toBe('feature')
     expect(repo.sh('stash', 'list')).toContain('Auto stash before checking out "feature"')
   })
@@ -328,9 +328,9 @@ test.describe('diff view', () => {
     await page.locator('.file-row', { hasText: 'readme.md' }).click()
     await expect(page.locator('.dl.add .code')).toHaveCount(2)
     await expect(page.locator('.dl.add .code .w-add').first()).toBeVisible()
-    await page.getByRole('button', { name: 'Split' }).click()
+    await page.getByRole('button', { name: 'Split', exact: true }).click()
     await expect(page.locator('.split-table')).toBeVisible()
-    await page.getByRole('button', { name: 'Inline' }).click()
+    await page.getByRole('button', { name: 'Inline', exact: true }).click()
     await page.getByLabel('Ignore whitespace').check()
     await expect(page.locator('.dl.add .code')).toHaveCount(1) // only "second line" remains
     await page.getByTitle('Next change').click()

@@ -67,7 +67,7 @@ test('picks an account, lists its repos, clones one with that account and opens 
     await page.locator('.chip', { hasText: 'All' }).click()
     await page.getByPlaceholder('Search repositories').fill('my game')
     await expect(page.locator('.clone-row')).toHaveCount(1)
-    await page.locator('.clone-row').getByRole('button', { name: 'Clone' }).click()
+    await page.locator('.clone-row').getByRole('button', { name: 'Clone', exact: true }).click()
     // opens in a new tab, with the account's identity applied to the clone
     await expect(page.locator('.tab')).toHaveCount(2)
     await expect(page.locator('.tab.active')).toContainText('game')
@@ -80,7 +80,7 @@ test('picks an account, lists its repos, clones one with that account and opens 
     await page.locator('.tab-page:visible .repo-btn').click()
     await page.locator('.menu-item', { hasText: 'Clone from GitHub' }).click()
     await page.getByPlaceholder('Search repositories').fill('game')
-    await page.locator('.clone-row').getByRole('button', { name: 'Clone' }).click()
+    await page.locator('.clone-row').getByRole('button', { name: 'Clone', exact: true }).click()
     await expect(page.locator('.toast.success').last()).toContainText('Already cloned')
     await expect(page.locator('.tab')).toHaveCount(2)
     expect(app.mainLog.join('')).not.toContain('UNCAUGHT_MAIN')

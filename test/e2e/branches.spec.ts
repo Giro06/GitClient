@@ -8,7 +8,7 @@ test('creates a branch from the toolbar and checks it out', async ({ app, repo }
   const { page } = app
   await page.locator('.tb-btn', { hasText: 'Branch' }).click()
   await page.getByLabel('Branch name').fill('feature/e2e')
-  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.locator('.sb-item.current')).toContainText('e2e')
   expect(repo.sh('branch', '--show-current').trim()).toBe('feature/e2e')
 })
@@ -69,7 +69,7 @@ test('stash and pop from the toolbar', async ({ app, repo }) => {
   await expect(page.locator('.g-row.wip')).toBeVisible()
   await page.locator('.tb-btn', { hasText: 'Stash' }).click()
   await page.getByLabel('Message (optional)').fill('my stash')
-  await page.getByRole('button', { name: 'Stash' }).last().click()
+  await page.getByRole('button', { name: 'Stash', exact: true }).last().click()
   await expect(page.locator('.sb-item', { hasText: 'my stash' })).toBeVisible()
   await expect(page.locator('.g-row.wip')).toHaveCount(0)
   await page.locator('.tb-btn', { hasText: 'Pop' }).click()

@@ -37,7 +37,7 @@ test('tabs: new tab shows the welcome page, closing returns to the repo', async 
   const { page } = app
   await page.locator('.tab-add').click()
   await expect(page.locator('.tab')).toHaveCount(2)
-  await expect(page.getByRole('button', { name: 'Open repo' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open repo', exact: true })).toBeVisible()
   await page.locator('.tab.active .tab-x').click()
   await expect(page.locator('.tab')).toHaveCount(1)
   await expect(app.rows().first()).toBeVisible()
