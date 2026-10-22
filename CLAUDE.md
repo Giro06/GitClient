@@ -11,6 +11,7 @@ GitKraken-style visual Git client for macOS + Windows: Electron + React + TypeSc
 - `npm run typecheck` — `tsc --noEmit` over `src` and `test`
 - `npm test` — vitest unit/integration tests; single file: `npx vitest run test/merge.test.ts`; single test: `npx vitest run -t "stages exactly one hunk"`
 - `npm run test:e2e` — Playwright drives the real built Electron app (`test/e2e`, builds first); single test: `npx playwright test test/e2e/merge.spec.ts:26`. `npm run test:all` runs both.
+- `npm run check` — typecheck + unit + E2E; run before every commit. Every feature or bug fix ships with a unit test and, if it touches the UI, an E2E test that drives the real app.
 - `npm run dist:mac` / `npm run dist:win` — electron-builder packages
 - Headless screenshot for checking UI: `GITCLIENT_SHOT=out.png GITCLIENT_REPO=/path/to/repo npx electron .` (after `npm run build`). Optional `GITCLIENT_JS` runs in the page before capture, `GITCLIENT_JS_WAIT` ms delays it. Renderer console is forwarded to stdout in this mode.
 
@@ -27,6 +28,7 @@ GitKraken-style visual Git client for macOS + Windows: Electron + React + TypeSc
   - `merge.ts` + `components/MergeTool.tsx` — 3-way merge tool parsing conflict markers from the worktree file (diff3 base supported), per-line A/B picks, per-block or whole-file Claude resolution, manual edit; save writes the file and `git add`s it when no markers remain.
   - `profiles.ts` + `components/Profiles.tsx` — work/personal accounts stored in the app's userData (`profiles.json`), applied per repo only via `git config --local` (user.name/email, `credential.username`, `core.sshCommand`, `gitclient.profile`); suggested by matching the remote URL.
   - `bridge.ts` — Claude Code bridge: `sendToClaude(text)` types a prompt into the embedded `claude` terminal (bracketed paste). Headless `claude -p` is used for commit messages and merge resolution.
+  - `prefs.ts` — UI state that must survive restarts (tabs, per-repo panels, widths, language) lives in `userData/prefs.json` via the main process, not localStorage (the dev-server origin changes with its port).
   - `i18n.ts` — EN/TR strings; `tr` must have every key of `en` (type-enforced). Use `t('key', params)` for all UI text; switching language reloads the window.
 - `src/main/github.ts` — "Sign in with GitHub" via OAuth device flow; the token goes into git's own credential helper (`git credential approve`, keyed by login) so multiple accounts and the terminal share it. Needs a public OAuth App client ID (`src/shared/config.ts` or Accounts dialog → `settings.json`).
 - `src/renderer/src/gitErrors.ts` maps raw git stderr to translated messages + one-click fixes (sign in, push -u, pull --rebase, stash); the raw text stays in the toast.

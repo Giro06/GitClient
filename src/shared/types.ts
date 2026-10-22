@@ -222,4 +222,9 @@ export interface Api {
     onExit(cb: (id: string) => void): () => void
   }
   platform: string
+  /** UI state that must survive restarts and dev-server port changes (stored in userData, not localStorage). */
+  prefs: {
+    all(): Record<string, unknown>
+    set(key: string, value: unknown): void
+  }
 }

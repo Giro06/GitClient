@@ -4,6 +4,7 @@ import { fullTime, initials, relTime, shortHash } from '../format'
 import { assignBranches, BranchInfo, mergedBranchName, refColor, trunkName } from '../branches'
 import { GraphRow, layout, PALETTE, Seg, WIP } from '../graph'
 import { useActions, useRepo } from '../repo'
+import { getPref, setPref } from '../prefs'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { DRAG_MIME, useRefMenu } from './Sidebar'
@@ -249,7 +250,7 @@ export function GraphView() {
   const [scrollTop, setScrollTop] = useState(0)
   const [viewH, setViewH] = useState(800)
   const [query, setQuery] = useState('')
-  const [refsW, setRefsW] = useState(() => Number(localStorage.getItem('refsW')) || 190)
+  const [refsW, setRefsW] = useState(() => getPref<number>('refsW', 190))
 
   const commits = useMemo<Commit[]>(() => {
     if (!dirtyCount) return snap.commits
@@ -355,7 +356,7 @@ export function GraphView() {
     const up = (): void => {
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
-      setRefsW((w) => (localStorage.setItem('refsW', String(w)), w))
+      setRefsW((w) => (setPref('refsW', w), w))
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)

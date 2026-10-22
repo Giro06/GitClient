@@ -106,9 +106,10 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
     }
   }, [repo])
 
-  // Show active tab, spawn lazily on first open.
+  // Show active tab, spawn lazily on first open (only for the visible repo tab, so restoring a
+  // session with many tabs does not start a Claude Code process in each of them).
   useEffect(() => {
-    if (!open || !host.current) return
+    if (!open || !active || !host.current) return
     const s = ensure(tab)
     for (const [id, x] of sessions.current) x.el.style.display = id === tab ? 'block' : 'none'
     requestAnimationFrame(() => {
@@ -116,7 +117,7 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
       api.pty.resize(s.ptyId, s.term.cols, s.term.rows)
       s.term.focus()
     })
-  }, [open, tab, height]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, tab, height, active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const ro = new ResizeObserver(() => {

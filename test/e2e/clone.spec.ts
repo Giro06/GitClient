@@ -46,15 +46,16 @@ test('picks an account, lists its repos, clones one with that account and opens 
   const app = await launch(
     start.dir,
     { GITCLIENT_GITHUB_API: gh.url, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' },
-    (ud) =>
+    (ud) => {
       writeFileSync(
         join(ud, 'profiles.json'),
         JSON.stringify([{ id: 'p1', label: 'Octo', name: 'Octo', email: 'octo@example.com', username: 'octo', githubLogin: 'octo', match: ['github.com/octo'], color: '#18b7d6' }])
       )
+      writeFileSync(join(ud, 'prefs.json'), JSON.stringify({ cloneDir: dest }))
+    }
   )
   try {
     const { page } = app
-    await page.evaluate((d) => localStorage.setItem('cloneDir', d), dest)
     await page.locator('.repo-btn').click()
     await page.locator('.menu-item', { hasText: 'Clone from GitHub' }).click()
     await expect(page.locator('.acc-pill.on')).toHaveText('@octo')

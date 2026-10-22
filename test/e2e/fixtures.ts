@@ -64,7 +64,7 @@ export async function launch(
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(String(e)))
   ;(page as unknown as { __errors: string[] }).__errors = pageErrors
-  await page.locator('.app').first().waitFor()
+  await page.locator(repoDir ? '.app' : '.shell').first().waitFor()
   return {
     electron,
     page,

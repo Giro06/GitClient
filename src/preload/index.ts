@@ -52,7 +52,11 @@ const api: Api = {
     onData: (cb) => listen<[string, string]>('pty-data', cb),
     onExit: (cb) => listen<[string]>('pty-exit', cb)
   },
-  platform: process.platform
+  platform: process.platform,
+  prefs: {
+    all: () => ipcRenderer.sendSync('prefs-all'),
+    set: (key, value) => ipcRenderer.send('prefs-set', key, value)
+  }
 }
 
 contextBridge.exposeInMainWorld('api', api)

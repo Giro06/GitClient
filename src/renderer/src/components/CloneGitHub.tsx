@@ -4,6 +4,7 @@ import { api } from '../api'
 import { relTime } from '../format'
 import { t } from '../i18n'
 import { applyProfileCommands } from '../profiles'
+import { getPref, setPref } from '../prefs'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { applyProfile, ProfilesModal, useProfiles } from './Profiles'
@@ -15,12 +16,12 @@ export function CloneGitHub({ onOpen, onClose }: { onOpen(path: string): void; o
   const ui = useUi()
   const [profiles, saveProfiles] = useProfiles()
   const accounts = profiles.filter((p) => p.githubLogin)
-  const [login, setLogin] = useState<string | null>(() => localStorage.getItem('cloneAccount'))
+  const [login, setLogin] = useState<string | null>(() => getPref<string | null>('cloneAccount', null))
   const [data, setData] = useState<{ repos: RemoteRepo[]; orgs: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [owner, setOwner] = useState<string>('*')
   const [query, setQuery] = useState('')
-  const [dir, setDir] = useState<string | null>(() => localStorage.getItem('cloneDir'))
+  const [dir, setDir] = useState<string | null>(() => getPref<string | null>('cloneDir', null))
   const [cloning, setCloning] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
   const [clientId, setClientId] = useState('')
@@ -33,7 +34,7 @@ export function CloneGitHub({ onOpen, onClose }: { onOpen(path: string): void; o
 
   useEffect(() => {
     if (!account?.githubLogin) return
-    localStorage.setItem('cloneAccount', account.githubLogin)
+    setPref('cloneAccount', account.githubLogin)
     let live = true
     setData(null)
     setError(null)
@@ -71,7 +72,7 @@ export function CloneGitHub({ onOpen, onClose }: { onOpen(path: string): void; o
     const d = await api.pickDirectory()
     if (d) {
       setDir(d)
-      localStorage.setItem('cloneDir', d)
+      setPref('cloneDir', d)
     }
     return d
   }

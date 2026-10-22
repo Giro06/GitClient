@@ -15,6 +15,7 @@ import { Welcome } from './components/Welcome'
 import { WipPanel } from './components/WipPanel'
 import { applyProfile } from './components/Profiles'
 import { explainGitError } from './gitErrors'
+import { getPref, setPref } from './prefs'
 import { backupBeforeDiscard, captureState, restoreDiscard, restoreState, sameState, UndoEntry, undoKindFor } from './undo'
 import { t } from './i18n'
 import { FileViewState, RepoContext, Selection } from './repo'
@@ -34,7 +35,7 @@ function loadTabs(): { tabs: Tab[]; active: string } {
     return { tabs: [tab], active: tab.id }
   }
   try {
-    const saved = JSON.parse(localStorage.getItem('tabs') ?? 'null') as { repos: (string | null)[]; active: number } | null
+    const saved = getPref<{ repos: (string | null)[]; active: number } | null>('tabs', null)
     if (saved?.repos.length) {
       const tabs = saved.repos.map((repo) => ({ id: newId(), repo }))
       return { tabs, active: tabs[Math.min(saved.active, tabs.length - 1)].id }
@@ -58,7 +59,7 @@ function Shell() {
   const [{ tabs, active }, setState] = useState(loadTabs)
 
   useEffect(() => {
-    localStorage.setItem('tabs', JSON.stringify({ repos: tabs.map((x) => x.repo), active: tabs.findIndex((x) => x.id === active) }))
+    setPref('tabs', { repos: tabs.map((x) => x.repo), active: tabs.findIndex((x) => x.id === active) })
   }, [tabs, active])
 
   const setActive = (id: string): void => setState((s) => ({ ...s, active: id }))
@@ -152,8 +153,11 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const [mergeFile, setMergeFile] = useState<string | null>(null)
   const [fileView, setFileView] = useState<FileViewState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [termOpen, setTermOpen] = useState(false)
-  const [termHeight, setTermHeight] = useState(300)
+  // Panel layout is remembered per repo.
+  const saved = getPref<{ termOpen?: boolean; termHeight?: number }>(`repo:${repo}`, {})
+  const [termOpen, setTermOpen] = useState(!!saved.termOpen)
+  const [termHeight, setTermHeight] = useState(saved.termHeight ?? 300)
+  useEffect(() => setPref(`repo:${repo}`, { termOpen, termHeight }), [repo, termOpen, termHeight])
   const loadSeq = useRef(0)
   const activeRef = useRef(active)
   activeRef.current = active

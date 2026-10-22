@@ -53,6 +53,31 @@ function loadSettings(): Settings {
   return { githubClientId: s.githubClientId || process.env.GITCLIENT_GITHUB_CLIENT_ID || DEFAULT_GITHUB_CLIENT_ID }
 }
 
+// ---------- persisted UI prefs (tabs, panels, widths, language, window bounds) ----------
+const prefsFile = (): string => join(app.getPath('userData'), 'prefs.json')
+let prefsCache: Record<string, unknown> | null = null
+let prefsTimer: NodeJS.Timeout | null = null
+function prefs(): Record<string, unknown> {
+  if (!prefsCache) {
+    try {
+      prefsCache = JSON.parse(readFileSync(prefsFile(), 'utf8'))
+    } catch {
+      prefsCache = {}
+    }
+  }
+  return prefsCache!
+}
+function setPref(key: string, value: unknown): void {
+  prefs()[key] = value
+  if (prefsTimer) clearTimeout(prefsTimer)
+  prefsTimer = setTimeout(flushPrefs, 300)
+}
+function flushPrefs(): void {
+  if (prefsTimer) clearTimeout(prefsTimer)
+  prefsTimer = null
+  if (prefsCache) writeFileSync(prefsFile(), JSON.stringify(prefsCache, null, 2))
+}
+
 // ---------- github device flow ----------
 const pendingLogins = new Map<string, DeviceLogin>()
 let loginCancelled = false
@@ -159,6 +184,8 @@ function insideRepo(repo: string, p: string): string {
 }
 
 function registerIpc(): void {
+  ipcMain.on('prefs-all', (e) => (e.returnValue = prefs()))
+  ipcMain.on('prefs-set', (_e, key: string, value: unknown) => setPref(key, value))
   ipcMain.handle('open-repo-dialog', async () => {
     const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
@@ -370,9 +397,11 @@ function registerIpc(): void {
 }
 
 function createWindow(): void {
+  const bounds = prefs().windowBounds as { x: number; y: number; width: number; height: number } | undefined
   win = new BrowserWindow({
-    width: 1500,
-    height: 950,
+    width: bounds?.width ?? 1500,
+    height: bounds?.height ?? 950,
+    ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: 1000,
     minHeight: 600,
     backgroundColor: '#1b1d23',
@@ -384,8 +413,17 @@ function createWindow(): void {
       contextIsolation: true
     }
   })
+  const saveBounds = (): void => {
+    if (win && !win.isDestroyed() && !win.isMinimized() && !win.isFullScreen()) setPref('windowBounds', win.getBounds())
+  }
+  win.on('resize', saveBounds)
+  win.on('move', saveBounds)
+  if (prefs().windowMaximized) win.maximize()
+  win.on('maximize', () => setPref('windowMaximized', true))
+  win.on('unmaximize', () => setPref('windowMaximized', false))
   // Window gone: stop everything that would still try to talk to it.
   win.on('closed', () => {
+    flushPrefs()
     win = null
     for (const [repo, w] of watchers) {
       if (w.timer) clearTimeout(w.timer)
@@ -432,6 +470,7 @@ app.whenReady().then(() => {
 // teardown aborts Electron ("Electron quit unexpectedly"). Kill them, wait for their exits, then quit.
 let quitting = false
 app.on('before-quit', (e) => {
+  flushPrefs()
   if (!terms.size) return
   e.preventDefault()
   quitting = true

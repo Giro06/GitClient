@@ -1,3 +1,5 @@
+import { getPref, setPref } from './prefs'
+
 // English / Turkish UI strings. Add a key to `en` first; `tr` must provide the same keys (enforced by type).
 // Placeholders: {name} replaced from the params object.
 
@@ -613,12 +615,8 @@ export type Lang = 'en' | 'tr'
 const DICTS: Record<Lang, Record<Key, string>> = { en, tr }
 
 function initialLang(): Lang {
-  try {
-    const saved = localStorage.getItem('lang')
-    if (saved === 'en' || saved === 'tr') return saved
-  } catch {
-    /* storage unavailable */
-  }
+  const saved = getPref<string | null>('lang', null)
+  if (saved === 'en' || saved === 'tr') return saved
   return navigator.language.toLowerCase().startsWith('tr') ? 'tr' : 'en'
 }
 
@@ -626,7 +624,7 @@ export let lang: Lang = initialLang()
 
 /** Switching language reloads the window so every component re-renders with the new strings. */
 export function setLang(l: Lang): void {
-  localStorage.setItem('lang', l)
+  setPref('lang', l)
   location.reload()
 }
 
