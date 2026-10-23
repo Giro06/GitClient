@@ -21,7 +21,7 @@ GitKraken-style visual Git client for macOS + Windows: Electron + React + TypeSc
 - `src/main/index.ts` — window, IPC handlers, one fs watcher per open repo (sends `repo-changed` with the repo path), node-pty terminals, headless `claude -p` runs. On macOS it imports the login shell's PATH so `git`/`claude` resolve from a GUI launch. `ensureSpawnHelper()` restores node-pty's `spawn-helper` exec bit (lost when npm skips install scripts → "posix_spawnp failed").
 - `src/preload/index.ts` exposes `window.api` (typed by `Api` in `src/shared/types.ts`). Mutations go through the generic `api.git(repo, args)`.
 - Renderer (`src/renderer/src`):
-  - `App.tsx` — repo tabs (persisted in localStorage). Every tab's `RepoView` stays mounted while hidden so its terminal/state survive; only the active tab reacts to Claude bridge events.
+  - `App.tsx` — repo tabs (persisted in `prefs.json`, see `prefs.ts`). Every tab's `RepoView` stays mounted while hidden so its terminal/state survive; only the active tab reacts to Claude bridge events.
   - `repo.tsx` — `RepoContext` (snapshot, selection, diff/merge view, `run()` = git + toast + refresh) and `useActions()` with every high-level git action (checkout, merge, rebase, push with upstream/force-with-lease handling, drag-and-drop branch menus...).
   - `graph.ts` — lane layout: sweeps commits top→bottom, each row stores its own segments (top→mid→bottom) so rows render independently in the virtualized `GraphView`. WIP is a pseudo-commit (`WIP`) whose lane is dashed.
   - `diff.ts` — unified-diff parser and `buildPatch()` for hunk/line staging (applied with `git apply --cached [-R] --recount`).

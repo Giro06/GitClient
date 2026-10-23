@@ -8,6 +8,7 @@ import { shortHash } from '../format'
 import { useRepo } from '../repo'
 import { useUi } from '../ui'
 import { Icon } from './Icon'
+import { ImageDiff, isImage } from './ImageDiff'
 import { t } from '../i18n'
 
 export function DiffView({ source, embedded }: { source?: DiffSource; embedded?: boolean } = {}) {
@@ -172,7 +173,7 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
       </div>
       <div ref={bodyRef} className={`diff-body${wrap ? ' wrap' : ''}`} tabIndex={0} onKeyDown={(e) => !embedded && e.key === 'Escape' && openDiff(null)}>
         {fd === null && <div className="muted pad">{t('loading')}</div>}
-        {fd?.binary && <div className="muted pad">{t('binary')}</div>}
+        {fd?.binary && (isImage(src.path) ? <ImageDiff repo={repo} src={src} /> : <div className="muted pad">{t('binary')}</div>)}
         {fd && !fd.binary && fd.hunks.length === 0 && <div className="muted pad">{t('noChanges')}</div>}
         {fd?.hunks.map((h, hi) => {
           const hasSel = sel?.hunk === hi && sel.lines.size > 0

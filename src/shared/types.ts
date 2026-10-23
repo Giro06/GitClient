@@ -240,6 +240,8 @@ export interface Api {
   showInFolder(repo: string, path: string): void
   zoom(step: 1 | -1 | 0): void
   fileHistory(repo: string, path: string): Promise<FileHistoryEntry[]>
+  /** file content as a data URL at a revision (':' = index, null = working tree); null if absent */
+  blob(repo: string, rev: string | null, path: string): Promise<string | null>
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>

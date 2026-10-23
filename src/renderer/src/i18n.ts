@@ -504,6 +504,12 @@ const en = {
   prCi_failure: 'Checks failed',
   prCi_pending: 'Checks running',
 
+  imgSide: 'Side by side',
+  imgSwipe: 'Swipe',
+  imgBefore: 'Before',
+  imgAfter: 'After',
+  imgNone: '(none)',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -999,6 +1005,12 @@ const tr: Record<Key, string> = {
   prCi_success: 'Kontroller geçti',
   prCi_failure: 'Kontroller başarısız',
   prCi_pending: 'Kontroller çalışıyor',
+
+  imgSide: 'Yan yana',
+  imgSwipe: 'Kaydır',
+  imgBefore: 'Önce',
+  imgAfter: 'Sonra',
+  imgNone: '(yok)',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

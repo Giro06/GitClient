@@ -587,3 +587,20 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .pr-route { display: flex; align-items: center; gap: 10px; }
 .pr-route select { padding: 4px 8px; }
 .pr-body-label { display: flex; align-items: center; justify-content: space-between; }
+
+/* ---------- image diff ---------- */
+.img-diff { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.img-modes { align-self: flex-start; }
+.img-side { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.img-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.img-cap { font-size: 12px; color: var(--fg2); }
+.img-pane.before .img-cap b { color: var(--red); }
+.img-pane.after .img-cap b { color: var(--green); }
+.checker { background: repeating-conic-gradient(#2a2e36 0% 25%, #22252c 0% 50%) 0 / 16px 16px; border: 1px solid var(--line); border-radius: 6px; min-height: 120px; display: grid; place-items: center; padding: 8px; overflow: hidden; }
+.checker img { max-width: 100%; max-height: 60vh; image-rendering: auto; }
+.img-swipe { display: flex; flex-direction: column; gap: 8px; }
+.swipe-stage { position: relative; display: inline-block; align-self: center; padding: 8px; }
+.swipe-stage > img { display: block; }
+.swipe-before { position: absolute; inset: 8px auto 8px 8px; overflow: hidden; }
+.swipe-before img { display: block; max-height: 60vh; }
+.swipe-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }

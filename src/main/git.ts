@@ -465,3 +465,40 @@ export async function describeRepos(paths: string[]): Promise<LocalRepo[]> {
   await Promise.all(Array.from({ length: 8 }, worker))
   return out.sort((a, b) => b.lastCommit - a.lastCommit)
 }
+
+/** Raw bytes of `git <args>` (for binary blobs). */
+function gitBuffer(cwd: string, args: string[]): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true })
+    const out: Buffer[] = []
+    child.stdout.on('data', (d) => out.push(d))
+    child.on('error', () => resolve(null))
+    child.on('close', (code) => resolve(code === 0 ? Buffer.concat(out) : null))
+  })
+}
+
+export const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon'
+}
+
+/**
+ * A file's content as a data URL, at a revision: a commit-ish, ':' for the index, or null for the
+ * working tree. Returns null when the file does not exist there (added / deleted).
+ */
+export async function blobDataUrl(repo: string, rev: string | null, path: string): Promise<string | null> {
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  const mime = IMAGE_TYPES[ext] ?? 'application/octet-stream'
+  let buf: Buffer | null
+  if (rev === null) {
+    const { readFile } = await import('node:fs/promises')
+    buf = await readFile(join(repo, path)).catch(() => null)
+  } else buf = await gitBuffer(repo, ['show', `${rev === ':' ? '' : rev}:${path}`])
+  return buf ? `data:${mime};base64,${buf.toString('base64')}` : null
+}
