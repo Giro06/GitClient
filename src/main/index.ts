@@ -6,6 +6,7 @@ import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
 import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
+import { activity, onActivity } from './activity'
 import { applyPatch, blame, blobDataUrl, lfsInfo, searchCommits, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -200,6 +201,8 @@ function insideRepo(repo: string, p: string): string {
 
 function registerIpc(): void {
   ipcMain.on('prefs-all', (e) => (e.returnValue = prefs()))
+  ipcMain.handle('activity', () => activity())
+  onActivity((e) => sendToWindow('activity', e))
   ipcMain.on('prefs-set', (_e, key: string, value: unknown) => setPref(key, value))
   ipcMain.handle('open-repo-dialog', async () => {
     const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })

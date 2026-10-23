@@ -62,6 +62,16 @@ export interface Settings {
   scanRoots?: string[]
 }
 
+export interface ActivityEntry {
+  id: number
+  at: number // ms timestamp
+  ms: number // duration
+  repo: string
+  args: string[]
+  ok: boolean
+  err: string
+}
+
 export interface Worktree {
   path: string
   head: string | null
@@ -274,6 +284,8 @@ export interface Api {
   lfs(repo: string): Promise<LfsInfo>
   /** hashes of commits touching a path containing q, or adding/removing the text q */
   searchCommits(repo: string, kind: 'path' | 'code', q: string): Promise<string[]>
+  activity(): Promise<ActivityEntry[]>
+  onActivity(cb: (e: ActivityEntry) => void): () => void
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>

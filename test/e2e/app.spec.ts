@@ -59,3 +59,21 @@ test('closing the window while repos change does not crash the main process', as
   await app.electron.evaluate(({ app: a }) => a.emit('activate'))
   await expect.poll(async () => (await app.electron.windows()).length).toBe(1)
 })
+
+test('activity tab lists what the app ran, with failures expandable', async ({ app, repo }) => {
+  const { page } = app
+  await page.locator('.tb-btn', { hasText: 'Branch' }).click()
+  await page.getByLabel('Branch name').fill('feature/log')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect.poll(() => repo.sh('branch', '--show-current').trim()).toBe('feature/log')
+  await page.locator('.tb-btn', { hasText: 'Terminal' }).click()
+  await page.locator('.term-tab', { hasText: 'Activity' }).click()
+  await expect(page.locator('.act-row').first()).toContainText('git switch -c feature/log')
+  // a failing command shows its error on click
+  repo.sh('remote', 'add', 'origin', 'https://127.0.0.1:9/nothing.git')
+  await page.locator('.tb-btn', { hasText: 'Fetch' }).click()
+  const fail = page.locator('.act-row.fail').first()
+  await expect(fail).toContainText('git fetch --all')
+  await fail.click()
+  await expect(fail.locator('.act-err')).toContainText('127.0.0.1')
+})

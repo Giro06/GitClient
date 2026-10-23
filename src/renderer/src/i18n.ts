@@ -558,6 +558,11 @@ const en = {
 
   longLine: '… {n} more characters',
 
+  activity: 'Activity',
+  activityAllRepos: 'All repositories',
+  activityHint: 'Commands GitClient ran that change something or talk to a remote (reads are not listed).',
+  activityEmpty: 'Nothing yet.',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -1107,6 +1112,11 @@ const tr: Record<Key, string> = {
   density_comfortable: 'Rahat',
 
   longLine: '… {n} karakter daha',
+
+  activity: 'Aktivite',
+  activityAllRepos: 'Tüm repolar',
+  activityHint: "GitClient'in çalıştırdığı, bir şeyi değiştiren ya da remote'a giden komutlar (okumalar listelenmez).",
+  activityEmpty: 'Henüz bir şey yok.',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

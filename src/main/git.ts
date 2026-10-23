@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { recordActivity } from './activity'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type {
@@ -27,6 +28,7 @@ const RS = '\x1e' // record separator
 const LOG_LIMIT = 3000
 
 export function git(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<GitResult> {
+  const startedAt = Date.now()
   return new Promise((resolve) => {
     const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args], {
       cwd,
@@ -38,10 +40,15 @@ export function git(cwd: string, args: string[], input?: string, extraEnv: Recor
     const err: Buffer[] = []
     child.stdout.on('data', (d) => out.push(d))
     child.stderr.on('data', (d) => err.push(d))
-    child.on('error', (e) => resolve({ ok: false, out: '', err: String(e) }))
-    child.on('close', (code) =>
-      resolve({ ok: code === 0, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') })
-    )
+    child.on('error', (e) => {
+      recordActivity(cwd, args, false, startedAt, String(e))
+      resolve({ ok: false, out: '', err: String(e) })
+    })
+    child.on('close', (code) => {
+      const res = { ok: code === 0, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') }
+      recordActivity(cwd, args, res.ok, startedAt, res.err)
+      resolve(res)
+    })
     if (input !== undefined) child.stdin.end(input)
     else child.stdin.end()
   })

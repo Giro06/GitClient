@@ -690,3 +690,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .appearance-btn { -webkit-app-region: no-drag; background: transparent; border: none; color: var(--fg3); padding: 2px 6px; margin-right: 4px; display: grid; place-items: center; }
 .appearance-btn:hover { color: var(--fg) !important; }
 .long-more { margin-left: 6px; padding: 0 6px; font: 600 10.5px var(--font); color: var(--accent); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; vertical-align: 1px; }
+
+/* ---------- activity log ---------- */
+.activity { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.activity-head { display: flex; align-items: center; gap: 14px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--fg2); }
+.activity-list { flex: 1; overflow-y: auto; font-size: 12px; }
+.act-row { display: flex; align-items: center; gap: 8px; padding: 3px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; color: var(--green); }
+.act-row.fail { color: var(--red); cursor: pointer; }
+.act-time { font: 11px var(--mono); color: var(--fg3); }
+.act-cmd { font: 11.5px var(--mono); color: var(--fg); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-ms { font-family: var(--mono); }
+.act-err { flex-basis: 100%; margin: 4px 0 4px 20px; font: 11px var(--mono); color: var(--red); white-space: pre-wrap; }

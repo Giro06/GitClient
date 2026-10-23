@@ -5,6 +5,7 @@ import { api } from '../api'
 import { onClaudeSend } from '../bridge'
 import { useRepo } from '../repo'
 import { Icon } from './Icon'
+import { ActivityList } from './ActivityList'
 import { t } from '../i18n'
 
 type TabId = 'claude' | 'shell'
@@ -40,7 +41,12 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
   activeRef.current = active
   const host = useRef<HTMLDivElement>(null)
   const sessions = useRef(new Map<TabId, Session>())
-  const [tab, setTab] = useState<TabId>('claude')
+  const [tab, setTabState] = useState<TabId>('claude')
+  const [view, setView] = useState<'term' | 'activity'>('term')
+  const setTab = (id: TabId): void => {
+    setView('term')
+    setTabState(id)
+  }
   const [, force] = useState(0)
 
   const ensure = (id: TabId): Session => {
@@ -109,7 +115,7 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
   // Show active tab, spawn lazily on first open (only for the visible repo tab, so restoring a
   // session with many tabs does not start a Claude Code process in each of them).
   useEffect(() => {
-    if (!open || !active || !host.current) return
+    if (!open || !active || !host.current || view !== 'term') return
     const s = ensure(tab)
     for (const [id, x] of sessions.current) x.el.style.display = id === tab ? 'block' : 'none'
     requestAnimationFrame(() => {
@@ -117,7 +123,7 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
       api.pty.resize(s.ptyId, s.term.cols, s.term.rows)
       s.term.focus()
     })
-  }, [open, tab, height, active]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, tab, height, active, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const ro = new ResizeObserver(() => {
@@ -182,13 +188,17 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
         {(['claude', 'shell'] as TabId[]).map((id) => {
           const s = sessions.current.get(id)
           return (
-            <div key={id} className={`term-tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)} onDoubleClick={() => restart(id)} title={t('dblRestart')}>
+            <div key={id} className={`term-tab${tab === id && view === 'term' ? ' active' : ''}`} onClick={() => setTab(id)} onDoubleClick={() => restart(id)} title={t('dblRestart')}>
               <Icon name={id === 'claude' ? 'claude' : 'terminal'} size={13} />
               {id === 'claude' ? 'Claude Code' : 'Terminal'}
               {s && <span className={`dot${s.alive ? ' on' : ''}`} />}
             </div>
           )
         })}
+        <div className={`term-tab${view === 'activity' ? ' active' : ''}`} onClick={() => setView('activity')}>
+          <Icon name="list" size={13} />
+          {t('activity')}
+        </div>
         <div className="term-spacer" />
         <span className="muted small term-cwd">{repo}</span>
         <button className="icon-btn" onClick={() => restart(tab)} title={t('restart')}>
@@ -198,7 +208,8 @@ export function TerminalPanel({ open, height, setHeight, onClose }: { open: bool
           <Icon name="close" size={13} />
         </button>
       </div>
-      <div className="term-host" ref={host} />
+      <div className="term-host" ref={host} style={{ display: view === 'term' ? undefined : 'none' }} />
+      {view === 'activity' && <ActivityList repo={repo} />}
     </div>
   )
 }
