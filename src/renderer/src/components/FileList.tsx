@@ -3,6 +3,7 @@ import type { StatusFile } from '../../../shared/types'
 import { t } from '../i18n'
 import { getPref, setPref } from '../prefs'
 import { Icon } from './Icon'
+import { groupMeta, hasMeta } from '../unity'
 
 export type ListMode = 'path' | 'tree'
 
@@ -21,10 +22,31 @@ export function useListMode(): [ListMode, (m: ListMode) => void] {
   return [mode, set]
 }
 
-export function ListModeToggle() {
+/** Fold Unity .meta files into their assets (on by default). */
+export function useGroupMeta(): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState<boolean>(() => getPref('groupMeta', true))
+  useEffect(() => {
+    const h = (e: Event): void => setOn((e as CustomEvent<boolean>).detail)
+    window.addEventListener('group-meta', h)
+    return () => window.removeEventListener('group-meta', h)
+  }, [])
+  const set = (v: boolean): void => {
+    setPref('groupMeta', v)
+    window.dispatchEvent(new CustomEvent('group-meta', { detail: v }))
+  }
+  return [on, set]
+}
+
+export function ListModeToggle({ files }: { files?: StatusFile[] }) {
   const [mode, setMode] = useListMode()
+  const [group, setGroup] = useGroupMeta()
   return (
     <span className="list-mode" onClick={(e) => e.stopPropagation()}>
+      {files && hasMeta(files) && (
+        <button className={group ? 'on' : ''} title={t('groupMetaTip')} onClick={() => setGroup(!group)}>
+          .meta
+        </button>
+      )}
       <button className={mode === 'path' ? 'on' : ''} title={t('viewAsPath')} onClick={() => setMode('path')}>
         <Icon name="list" size={12} />
       </button>
@@ -76,8 +98,10 @@ export interface RowOpts {
   depth?: number
 }
 
-export function FileList({ files, className, render }: { files: StatusFile[]; className?: string; render(f: StatusFile, o: RowOpts): ReactNode }) {
+export function FileList({ files: raw, className, render }: { files: StatusFile[]; className?: string; render(f: StatusFile, o: RowOpts): ReactNode }) {
   const [mode] = useListMode()
+  const [group] = useGroupMeta()
+  const files = useMemo(() => (group ? groupMeta(raw) : raw), [raw, group])
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const tree = useMemo(() => (mode === 'tree' ? buildTree(files) : null), [files, mode])
   if (!tree) return <div className={`file-list ${className ?? ''}`}>{files.map((f) => render(f, {}))}</div>

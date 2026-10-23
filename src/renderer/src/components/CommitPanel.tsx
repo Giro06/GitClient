@@ -10,7 +10,7 @@ import { t } from '../i18n'
 
 export const FILE_MIME = 'application/x-gitclient-file'
 
-export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dragFrom }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number; dragFrom?: 'staged' | 'unstaged' }) {
+export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dragFrom, onMetaClick }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number; dragFrom?: 'staged' | 'unstaged'; onMetaClick?(meta: StatusFile): void }) {
   const tree = depth !== undefined
   const slash = f.path.lastIndexOf('/')
   return (
@@ -21,10 +21,15 @@ export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dra
       onContextMenu={onContextMenu}
       title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}
       draggable={!!dragFrom}
-      onDragStart={(e) => dragFrom && e.dataTransfer.setData(FILE_MIME, JSON.stringify({ path: f.path, from: dragFrom }))}
+      onDragStart={(e) => dragFrom && e.dataTransfer.setData(FILE_MIME, JSON.stringify({ paths: f.meta ? [f.path, f.meta.path] : [f.path], from: dragFrom }))}
     >
       <span className={`fstate s-${f.state === '?' ? 'N' : f.state}`}>{f.state === '?' ? 'N' : f.state}</span>
       <span className="fname">{f.path.slice(slash + 1)}</span>
+      {f.meta && (
+        <span className="meta-badge" title={`${f.meta.path} (${f.meta.state})`} onClick={(e) => (e.stopPropagation(), onMetaClick?.(f.meta!))}>
+          .meta
+        </span>
+      )}
       <span className="fdir">{!tree && slash > 0 ? f.path.slice(0, slash) : ''}</span>
       {f.added !== undefined && (
         <span className="fstat">
@@ -88,7 +93,7 @@ export function CommitPanel({ hash }: { hash: string }) {
       </div>
       <div className="panel-section-title">
         {t('filesChanged', { n: d.files.length })}
-        <ListModeToggle />
+        <ListModeToggle files={d.files} />
         <span className="fstat total">
           <span className="plus">+{d.files.reduce((n, f) => n + (f.added ?? 0), 0)}</span>
           <span className="minus">−{d.files.reduce((n, f) => n + (f.removed ?? 0), 0)}</span>
@@ -104,6 +109,7 @@ export function CommitPanel({ hash }: { hash: string }) {
             f={f}
             active={isActive(f.path)}
             onClick={() => openDiff({ kind: 'commit', hash: d.hash, parent: d.parents[0], path: f.path })}
+            onMetaClick={(m) => openDiff({ kind: 'commit', hash: d.hash, parent: d.parents[0], path: m.path })}
             onContextMenu={(e) => menus.open(e, menus.file(f.path, d.hash, f.state === 'D'))}
           />
         )}

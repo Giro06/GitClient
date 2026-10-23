@@ -3,6 +3,7 @@ import type { StatusFile } from '../../../shared/types'
 import { api } from '../api'
 import { sendToClaude } from '../bridge'
 import { useCommit } from '../commit'
+import { rowPaths } from '../unity'
 import { useActions, useRepo } from '../repo'
 import { useUi } from '../ui'
 import { useMenus } from '../menus'
@@ -33,8 +34,8 @@ export function WipPanel() {
 
   const unstagedMenu = (f: StatusFile) => (e: React.MouseEvent) =>
     ui.menu(e, [
-      { label: t('stage'), onClick: () => stage([f.path]) },
-      { label: t('discardChanges'), danger: true, onClick: () => a.discardFile(f.path, f.state === '?') },
+      { label: t('stage'), onClick: () => stage(rowPaths(f)) },
+      { label: t('discardChanges'), danger: true, onClick: () => a.discardFile(f) },
       { separator: true },
       { label: t('claudeReviewChange'), onClick: () => sendToClaude(`Review my uncommitted changes in ${f.path} (\`git diff -- ${f.path}\`). Point out bugs and risky parts.`) },
       { label: t('copyPath'), onClick: () => navigator.clipboard.writeText(f.path) },
@@ -86,24 +87,24 @@ export function WipPanel() {
                 onContextMenu={(e) =>
                   ui.menu(e, [
                     { label: t('openInMergeTool'), onClick: () => openMerge(f.path) },
-                    { label: t('markResolved'), onClick: () => stage([f.path]) },
+                    { label: t('markResolved'), onClick: () => stage(rowPaths(f)) },
                     { label: t('takeOurs'), onClick: async () => (await run('Ours', ['checkout', '--ours', '--', f.path])).ok && stage([f.path]) },
                     { label: t('takeTheirs'), onClick: async () => (await run('Theirs', ['checkout', '--theirs', '--', f.path])).ok && stage([f.path]) },
                     { separator: true },
                     { label: t('claudeResolveFile'), onClick: () => sendToClaude(`Resolve the merge conflict markers in ${f.path}, then \`git add ${f.path}\`. Do not commit.`) }
                   ])
                 }
-                actions={<button className="icon-btn" title={t('resolved')} onClick={() => stage([f.path])}><Icon name="check" size={12} /></button>}
+                actions={<button className="icon-btn" title={t('resolved')} onClick={() => stage(rowPaths(f))}><Icon name="check" size={12} /></button>}
               />
             ))}
           </div>
         </>
       )}
 
-      <DropZone accept="staged" hint={t('dropToUnstage')} onDrop={(p) => unstage([p])}>
+      <DropZone accept="staged" hint={t('dropToUnstage')} onDrop={(p) => unstage(p)}>
       <div className="panel-section-title">
         {t('unstaged', { n: st.unstaged.length })}
-        <ListModeToggle />
+        <ListModeToggle files={[...st.unstaged, ...st.staged]} />
         {st.unstaged.length > 0 && (
           <button className="small-btn" onClick={() => stage(['.'])}>{t('stageAll')}</button>
         )}
@@ -119,11 +120,12 @@ export function WipPanel() {
             f={f}
             active={isActive('unstaged', f.path)}
             onClick={() => openDiff({ kind: 'unstaged', path: f.path, untracked: f.state === '?' })}
+            onMetaClick={(m) => openDiff({ kind: 'unstaged', path: m.path, untracked: m.state === '?' })}
             onContextMenu={unstagedMenu(f)}
             actions={
               <>
-                <button className="icon-btn" title={t('discardChanges')} onClick={() => a.discardFile(f.path, f.state === '?')}><Icon name="undo" size={12} /></button>
-                <button className="icon-btn stage" title={t('stage')} onClick={() => stage([f.path])}><Icon name="plus" size={12} /></button>
+                <button className="icon-btn" title={t('discardChanges')} onClick={() => a.discardFile(f)}><Icon name="undo" size={12} /></button>
+                <button className="icon-btn stage" title={t('stage')} onClick={() => stage(rowPaths(f))}><Icon name="plus" size={12} /></button>
               </>
             }
           />
@@ -131,7 +133,7 @@ export function WipPanel() {
       />
       </DropZone>
 
-      <DropZone accept="unstaged" hint={t('dropToStage')} onDrop={(p) => stage([p])}>
+      <DropZone accept="unstaged" hint={t('dropToStage')} onDrop={(p) => stage(p)}>
       <div className="panel-section-title">
         {t('staged', { n: st.staged.length })}
         {st.staged.length > 0 && (
@@ -149,8 +151,9 @@ export function WipPanel() {
             f={f}
             active={isActive('staged', f.path)}
             onClick={() => openDiff({ kind: 'staged', path: f.path })}
-            onContextMenu={(e) => ui.menu(e, [{ label: t('unstage'), onClick: () => unstage([f.path]) }])}
-            actions={<button className="icon-btn unstage" title={t('unstage')} onClick={() => unstage([f.path])}><Icon name="minus" size={12} /></button>}
+            onMetaClick={(m) => openDiff({ kind: 'staged', path: m.path })}
+            onContextMenu={(e) => ui.menu(e, [{ label: t('unstage'), onClick: () => unstage(rowPaths(f)) }])}
+            actions={<button className="icon-btn unstage" title={t('unstage')} onClick={() => unstage(rowPaths(f))}><Icon name="minus" size={12} /></button>}
           />
         )}
       />
@@ -193,9 +196,9 @@ export function WipPanel() {
 }
 
 /** Drag a file from one list onto the other to stage / unstage it. */
-function DropZone({ accept, hint, onDrop, children }: { accept: 'staged' | 'unstaged'; hint: string; onDrop(path: string): void; children: React.ReactNode }) {
+function DropZone({ accept, hint, onDrop, children }: { accept: 'staged' | 'unstaged'; hint: string; onDrop(paths: string[]): void; children: React.ReactNode }) {
   const [over, setOver] = useState(false)
-  const read = (e: React.DragEvent): { path: string; from: string } | null => {
+  const read = (e: React.DragEvent): { paths: string[]; from: string } | null => {
     try {
       return JSON.parse(e.dataTransfer.getData(FILE_MIME))
     } catch {
@@ -216,7 +219,7 @@ function DropZone({ accept, hint, onDrop, children }: { accept: 'staged' | 'unst
       onDrop={(e) => {
         setOver(false)
         const d = read(e)
-        if (d && d.from === accept) onDrop(d.path)
+        if (d && d.from === accept) onDrop(d.paths)
       }}
     >
       {children}

@@ -451,7 +451,8 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const lastFetch = useRef(0)
   const autoFetch = async (): Promise<void> => {
     const s = snapRef.current
-    if (!s || !s.remotes.length || busyRef.current) return
+    // never fetch in the middle of a user operation or an unfinished merge/rebase
+    if (!s || !s.remotes.length || busyRef.current || s.status.op) return
     lastFetch.current = Date.now()
     const before = s.status.behind
     const res = await api.git(repo, ['fetch', '--all', '--prune', '--quiet'])

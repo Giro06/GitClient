@@ -38,6 +38,8 @@ export interface StatusFile {
   /** line counts when known (commit details); undefined for binary files */
   added?: number
   removed?: number
+  /** Unity: the asset's .meta change, folded into the asset's row (renderer only) */
+  meta?: StatusFile
 }
 
 export type RepoOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null

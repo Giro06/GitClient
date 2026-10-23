@@ -604,3 +604,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .swipe-before { position: absolute; inset: 8px auto 8px 8px; overflow: hidden; }
 .swipe-before img { display: block; max-height: 60vh; }
 .swipe-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.meta-badge { font: 600 9.5px var(--mono); color: var(--fg3); border: 1px solid var(--bg4); border-radius: 3px; padding: 0 4px; flex: none; cursor: pointer; }
+.meta-badge:hover { color: var(--fg); border-color: var(--fg3); }
+.list-mode button { font: 600 10px var(--mono); }
+
+/* Row action buttons: always in the DOM (keyboard focus, and a list refresh under a still mouse keeps them
+   reachable), shown on hover / focus. */
+.file-row { position: relative; }
+.file-actions { display: flex !important; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); gap: 2px; padding-left: 10px; background: linear-gradient(90deg, transparent, var(--bg3) 10px); opacity: 0; }
+.file-row:hover .file-actions, .file-row:focus-within .file-actions { opacity: 1; }

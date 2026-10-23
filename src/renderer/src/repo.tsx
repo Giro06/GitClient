@@ -275,11 +275,15 @@ export function useActions() {
     if (ok) await run(`Reset ${mode}`, ['reset', `--${mode}`, hash])
   }
 
-  const discardFile = async (path: string, untracked: boolean): Promise<void> => {
-    if (!(await ui.confirm(t('discardFileQ', { path }), t('undoHint'), true))) return
-    await r.discard(`Discard ${path}`, untracked ? [path] : [], async () => {
-      if (untracked) await run('Discard', ['clean', '-f', '--', path], { quiet: true })
-      else await run('Discard', ['restore', '--worktree', '--', path], { quiet: true })
+  /** Discard a file row (an asset and its folded-in .meta go together). */
+  const discardFile = async (f: import('../../shared/types').StatusFile): Promise<void> => {
+    const rows = f.meta ? [f, f.meta] : [f]
+    if (!(await ui.confirm(t('discardFileQ', { path: f.path }), t('undoHint'), true))) return
+    const untracked = rows.filter((x) => x.state === '?').map((x) => x.path)
+    const tracked = rows.filter((x) => x.state !== '?').map((x) => x.path)
+    await r.discard(`Discard ${f.path}`, untracked, async () => {
+      if (untracked.length) await run('Discard', ['clean', '-f', '--', ...untracked], { quiet: true })
+      if (tracked.length) await run('Discard', ['restore', '--worktree', '--', ...tracked], { quiet: true })
     })
   }
 

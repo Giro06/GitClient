@@ -510,6 +510,8 @@ const en = {
   imgAfter: 'After',
   imgNone: '(none)',
 
+  groupMetaTip: 'Fold Unity .meta files into their assets',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -1011,6 +1013,8 @@ const tr: Record<Key, string> = {
   imgBefore: 'Önce',
   imgAfter: 'Sonra',
   imgNone: '(yok)',
+
+  groupMetaTip: "Unity .meta dosyalarını asset'lerinin satırına katla",
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',
