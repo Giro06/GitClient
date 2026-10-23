@@ -5,6 +5,7 @@ import { api } from './api'
 import { t } from './i18n'
 import { useActions, useRepo } from './repo'
 import { MenuItem, useUi } from './ui'
+import { matchesPattern } from './unity'
 
 const SEP: MenuItem = { separator: true }
 
@@ -175,12 +176,28 @@ export function useMenus() {
       { label: t('m_stashDelete'), danger: true, onClick: async () => (await ui.confirm(t('deleteStashQ', { ref: s.ref }), s.message, true)) && run('Stash drop', ['stash', 'drop', s.ref]) }
     ])
 
+  /** LFS: lock / unlock tracked files, start tracking a file type. */
+  const lfsItems = (path: string): MenuItem[] => {
+    const lfs = r.lfs
+    if (!lfs?.installed) return []
+    const tracked = lfs.patterns.some((p) => matchesPattern(path, p))
+    const lock = lfs.locks.find((l) => l.path === path)
+    const ext = path.includes('.') ? `*.${path.split('.').pop()}` : null
+    return [
+      SEP,
+      ...(tracked && !lock ? [{ label: t('lfsLock'), onClick: () => a.lfsLock(path) }] : []),
+      ...(lock ? [{ label: t('lfsUnlock'), onClick: () => a.lfsUnlock(path) }, { label: t('lfsForceUnlock'), danger: true, onClick: () => a.lfsUnlock(path, true) }] : []),
+      ...(!tracked && ext ? [{ label: t('lfsTrack', { p: ext }), onClick: () => a.lfsTrack(ext) }] : [])
+    ]
+  }
+
   /** File row; `hash` = the commit it is shown in (null = working directory). */
   const file = (path: string, hash: string | null, deleted = false): MenuItem[] =>
     tidy([
       { label: t('fileHistory'), onClick: () => r.openFile(path, 'history') },
       { label: t('blame'), disabled: deleted, onClick: () => r.openFile(path, 'blame', hash ?? undefined) },
       ...(hash ? [SEP, { label: t('m_restoreFile'), onClick: () => a.restoreFile(hash, path) }] : []),
+      ...lfsItems(path),
       SEP,
       { label: t('m_copyFilePath'), onClick: () => copy(path) },
       { label: t('m_openInFm'), disabled: deleted, onClick: () => api.showInFolder(r.repo, path) }

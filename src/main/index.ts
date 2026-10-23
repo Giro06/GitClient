@@ -6,7 +6,7 @@ import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
 import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
-import { applyPatch, blame, blobDataUrl, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
+import { applyPatch, blame, blobDataUrl, lfsInfo, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
@@ -377,6 +377,7 @@ function registerIpc(): void {
   ipcMain.on('zoom', (e, step: number) => e.sender.setZoomLevel(step === 0 ? 0 : e.sender.getZoomLevel() + step * 0.5))
   ipcMain.handle('file-history', (_e, repo: string, path: string) => fileHistory(repo, path))
   ipcMain.handle('blob', (_e, repo: string, rev: string | null, path: string) => blobDataUrl(repo, rev, path))
+  ipcMain.handle('lfs', (_e, repo: string) => lfsInfo(repo))
   ipcMain.handle('blame', (_e, repo: string, path: string, rev?: string) => blame(repo, path, rev))
   ipcMain.handle('git', (_e, repo: string, args: string[], input?: string) => git(repo, args, input))
   ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))

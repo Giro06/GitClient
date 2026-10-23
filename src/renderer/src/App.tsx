@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DiffSource, GitResult, GraphFilter, PullRequest, RepoSnapshot } from '../../shared/types'
+import type { DiffSource, GitResult, GraphFilter, LfsInfo, PullRequest, RepoSnapshot } from '../../shared/types'
 import { api } from './api'
 import { onClaudeSend } from './bridge'
 import { CommitPanel } from './components/CommitPanel'
@@ -240,12 +240,18 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const [incoming, setIncoming] = useState<Incoming | null>(null)
   const [prs, setPrs] = useState<PullRequest[] | null>(null)
   const [prDialog, setPrDialog] = useState<string | null>(null)
+  const [lfs, setLfs] = useState<LfsInfo | null>(null)
+  const reloadLfs = async (): Promise<void> => setLfs(await api.lfs(repo))
+  useEffect(() => {
+    reloadLfs()
+  }, [repo]) // eslint-disable-line react-hooks/exhaustive-deps
   const reloadPrs = async (): Promise<void> => {
     const r = await api.github.pulls(repo)
     setPrs(r.ok ? r.prs : null)
   }
   useEffect(() => {
     reloadPrs()
+    reloadLfs()
   }, [repo]) // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraftState] = useState<Draft>(() => emptyDraft(repo))
   const setDraft = (patch: Partial<Draft>): void =>
@@ -578,6 +584,8 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         openPrForBranch: !!prs?.some((p) => p.head === snap.status.branch),
         prs,
         reloadPrs,
+        lfs,
+        reloadLfs,
         draft,
         setDraft,
         openPrDialog: (branch: string) => setPrDialog(branch)

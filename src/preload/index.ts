@@ -23,6 +23,7 @@ const api: Api = {
   zoom: (step) => ipcRenderer.send('zoom', step),
   fileHistory: (repo, path) => ipcRenderer.invoke('file-history', repo, path),
   blob: (repo, rev, path) => ipcRenderer.invoke('blob', repo, rev, path),
+  lfs: (repo) => ipcRenderer.invoke('lfs', repo),
   blame: (repo, path, rev) => ipcRenderer.invoke('blame', repo, path, rev),
   git: (repo, args, input) => ipcRenderer.invoke('git', repo, args, input),
   applyPatch: (repo, patch, opts) => ipcRenderer.invoke('apply-patch', repo, patch, opts),

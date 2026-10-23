@@ -12,6 +12,7 @@ export const FILE_MIME = 'application/x-gitclient-file'
 
 export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dragFrom, onMetaClick }: { f: StatusFile; active?: boolean; onClick(): void; actions?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void; depth?: number; dragFrom?: 'staged' | 'unstaged'; onMetaClick?(meta: StatusFile): void }) {
   const tree = depth !== undefined
+  const lock = useRepo().lfs?.locks.find((l) => l.path === f.path)
   const slash = f.path.lastIndexOf('/')
   return (
     <div
@@ -25,6 +26,12 @@ export function FileRow({ f, active, onClick, actions, onContextMenu, depth, dra
     >
       <span className={`fstate s-${f.state === '?' ? 'N' : f.state}`}>{f.state === '?' ? 'N' : f.state}</span>
       <span className="fname">{f.path.slice(slash + 1)}</span>
+      {lock && (
+        <span className="lock-badge" title={t('lfsLockedBy', { owner: lock.owner })}>
+          <Icon name="lock" size={10} />
+          {lock.owner}
+        </span>
+      )}
       {f.meta && (
         <span className="meta-badge" title={`${f.meta.path} (${f.meta.state})`} onClick={(e) => (e.stopPropagation(), onMetaClick?.(f.meta!))}>
           .meta

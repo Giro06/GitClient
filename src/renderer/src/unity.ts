@@ -21,3 +21,15 @@ export function groupMeta(files: StatusFile[]): StatusFile[] {
 export const rowPaths = (f: StatusFile): string[] => (f.meta ? [f.path, f.meta.path] : [f.path])
 
 export const hasMeta = (files: StatusFile[]): boolean => files.some((f) => f.path.endsWith('.meta'))
+
+/** gitattributes-style pattern match (enough for LFS track patterns): no slash = match the file name. */
+export function matchesPattern(path: string, pattern: string): boolean {
+  const re = pattern
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\u0000')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]')
+    .replace(/\u0000/g, '.*')
+  const target = pattern.includes('/') ? path : path.split('/').pop() ?? path
+  return new RegExp(`^${re.replace(/^\//, '')}$`).test(target)
+}

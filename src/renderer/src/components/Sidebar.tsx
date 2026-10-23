@@ -37,7 +37,8 @@ function buildTree(refs: Ref[], strip = 0): TreeNode {
 }
 
 export function Sidebar() {
-  const { snap, prs } = useRepo()
+  const { snap, prs, lfs } = useRepo()
+  const ui = useUi()
   const menus = useMenus()
   const a = useActions()
   const [filter, setFilter] = useState('')
@@ -86,6 +87,40 @@ export function Sidebar() {
           <Section id="prs" title={t('prSection')} count={prs.length} collapsed={collapsed} toggle={toggle}>
             {prs.map((pr) => (
               <PrItem key={pr.number} pr={pr} />
+            ))}
+          </Section>
+        )}
+        {lfs?.used && (
+          <Section id="lfs" title="LFS" count={lfs.locks.length} collapsed={collapsed} toggle={toggle}>
+            {lfs.missing > 0 && (
+              <div className="sb-item lfs-missing" style={{ paddingLeft: 26 }} onClick={() => a.lfsPull()}>
+                <Icon name="pull" size={12} />
+                <span className="sb-label">{t('lfsMissing', { n: lfs.missing })}</span>
+              </div>
+            )}
+            {lfs.patterns.map((p) => (
+              <div key={p} className="sb-item" style={{ paddingLeft: 26 }} onContextMenu={(e) => ui.menu(e, [{ label: t('lfsUntrack', { p }), danger: true, onClick: () => a.lfsUntrack(p) }])}>
+                <Icon name="file" size={12} />
+                <span className="sb-label">{p}</span>
+              </div>
+            ))}
+            {lfs.locks.map((l) => (
+              <div
+                key={l.id}
+                className="sb-item"
+                style={{ paddingLeft: 26 }}
+                title={`${l.path} · @${l.owner}`}
+                onContextMenu={(e) =>
+                  ui.menu(e, [
+                    { label: t('lfsUnlock'), onClick: () => a.lfsUnlock(l.path) },
+                    { label: t('lfsForceUnlock'), danger: true, onClick: () => a.lfsUnlock(l.path, true) }
+                  ])
+                }
+              >
+                <Icon name="lock" size={12} />
+                <span className="sb-label">{l.path.split('/').pop()}</span>
+                <span className="muted small">@{l.owner}</span>
+              </div>
             ))}
           </Section>
         )}

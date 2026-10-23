@@ -17,3 +17,16 @@ describe('unity .meta grouping', () => {
     expect(hasMeta([f('a.cs.meta')])).toBe(true)
   })
 })
+
+describe('lfs pattern matching', async () => {
+  const { matchesPattern } = await import('../src/renderer/src/unity')
+  it.each([
+    ['Assets/Art/hero.psd', '*.psd', true],
+    ['hero.psd', '*.psd', true],
+    ['Assets/Art/hero.png', '*.psd', false],
+    ['Assets/Art/deep/x.fbx', 'Assets/Art/**', true],
+    ['Assets/Other/x.fbx', 'Assets/Art/**', false],
+    ['Assets/a.wav', 'Assets/*.wav', true],
+    ['Assets/sub/a.wav', 'Assets/*.wav', false]
+  ])('%s vs %s', (path, pattern, expected) => expect(matchesPattern(path, pattern)).toBe(expected))
+})

@@ -62,6 +62,21 @@ export interface Settings {
   scanRoots?: string[]
 }
 
+export interface LfsLock {
+  id: string
+  path: string
+  owner: string
+  lockedAt: string
+}
+
+export interface LfsInfo {
+  installed: boolean
+  used: boolean
+  patterns: string[]
+  locks: LfsLock[]
+  missing: number
+}
+
 export interface LocalRepo {
   path: string
   name: string
@@ -244,6 +259,7 @@ export interface Api {
   fileHistory(repo: string, path: string): Promise<FileHistoryEntry[]>
   /** file content as a data URL at a revision (':' = index, null = working tree); null if absent */
   blob(repo: string, rev: string | null, path: string): Promise<string | null>
+  lfs(repo: string): Promise<LfsInfo>
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>

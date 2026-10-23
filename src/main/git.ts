@@ -502,3 +502,48 @@ export async function blobDataUrl(repo: string, rev: string | null, path: string
   } else buf = await gitBuffer(repo, ['show', `${rev === ':' ? '' : rev}:${path}`])
   return buf ? `data:${mime};base64,${buf.toString('base64')}` : null
 }
+
+export interface LfsLock {
+  id: string
+  path: string
+  owner: string
+  lockedAt: string
+}
+
+export interface LfsInfo {
+  installed: boolean
+  used: boolean // the repo tracks something with LFS
+  patterns: string[]
+  locks: LfsLock[]
+  /** files checked out as pointers (content not downloaded) */
+  missing: number
+}
+
+/** `git lfs track` output: "Listing tracked patterns\n    *.psd (.gitattributes)\n..." */
+export function parseLfsTrack(out: string): string[] {
+  return out
+    .split('\n')
+    .map((l) => /^\s+(\S.*?) \(.*\)$/.exec(l)?.[1])
+    .filter((x): x is string => !!x && !x.startsWith('Listing'))
+}
+
+/** `git lfs locks --json`: [{ id, path, owner: { name }, locked_at }] */
+export function parseLfsLocks(json: string): LfsLock[] {
+  try {
+    const list = JSON.parse(json) as { id: string; path: string; owner?: { name?: string }; locked_at?: string }[]
+    return Array.isArray(list) ? list.map((l) => ({ id: String(l.id), path: l.path, owner: l.owner?.name ?? '', lockedAt: l.locked_at ?? '' })) : []
+  } catch {
+    return []
+  }
+}
+
+export async function lfsInfo(repo: string): Promise<LfsInfo> {
+  const installed = (await git(repo, ['lfs', 'version'])).ok
+  if (!installed) return { installed, used: false, patterns: [], locks: [], missing: 0 }
+  const patterns = parseLfsTrack(await gitOut(repo, ['lfs', 'track']))
+  if (!patterns.length) return { installed, used: false, patterns, locks: [], missing: 0 }
+  const [files, locks] = await Promise.all([gitOut(repo, ['lfs', 'ls-files']), git(repo, ['lfs', 'locks', '--json'])])
+  // ls-files marks downloaded objects with "*" and pointer-only ones with "-"
+  const missing = files.split('\n').filter((l) => / - /.test(l)).length
+  return { installed, used: true, patterns, locks: locks.ok ? parseLfsLocks(locks.out) : [], missing }
+}

@@ -512,6 +512,17 @@ const en = {
 
   groupMetaTip: 'Fold Unity .meta files into their assets',
 
+  lfsTrack: 'Track {p} with LFS',
+  lfsUntrack: 'Stop tracking {p} with LFS',
+  lfsLock: 'Lock file (LFS)',
+  lfsUnlock: 'Unlock file (LFS)',
+  lfsForceUnlock: "Force unlock (someone else's lock)",
+  lfsForceUnlockQ: 'Force-unlock {path}? The owner may lose their claim on it.',
+  lfsPull: 'Download LFS files',
+  lfsMissing: 'Download {n} LFS files',
+  lfsMissing_one: 'Download 1 LFS file',
+  lfsLockedBy: 'Locked by @{owner}',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -1015,6 +1026,17 @@ const tr: Record<Key, string> = {
   imgNone: '(yok)',
 
   groupMetaTip: "Unity .meta dosyalarını asset'lerinin satırına katla",
+
+  lfsTrack: '{p} LFS ile izlensin',
+  lfsUntrack: '{p} LFS ile izlenmesin',
+  lfsLock: 'Dosyayı kilitle (LFS)',
+  lfsUnlock: 'Kilidi aç (LFS)',
+  lfsForceUnlock: 'Kilidi zorla aç (başkasının kilidi)',
+  lfsForceUnlockQ: '{path} kilidi zorla açılsın mı? Sahibi dosya üzerindeki hakkını kaybedebilir.',
+  lfsPull: 'LFS dosyalarını indir',
+  lfsMissing: '{n} LFS dosyasını indir',
+  lfsMissing_one: '1 LFS dosyasını indir',
+  lfsLockedBy: '@{owner} tarafından kilitli',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

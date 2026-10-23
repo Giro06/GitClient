@@ -61,6 +61,9 @@ export interface RepoCtx {
   openPrForBranch: boolean
   /** open PRs of the GitHub remote; null when the repo is not on GitHub or not reachable */
   prs: import('../../shared/types').PullRequest[] | null
+  /** Git LFS state; null until loaded */
+  lfs: import('../../shared/types').LfsInfo | null
+  reloadLfs(): Promise<void>
   reloadPrs(): Promise<void>
   draft: import('./commit').Draft
   setDraft(patch: Partial<import('./commit').Draft>): void
@@ -530,6 +533,21 @@ export function useActions() {
     await withAutoStash(`Checkout ${local}`, ['switch', local], `checking out "${local}"`)
   }
 
+  // ---------- Git LFS ----------
+  const lfsRun = async (label: string, args: string[]): Promise<GitResult> => {
+    const res = await run(label, ['lfs', ...args])
+    await r.reloadLfs()
+    return res
+  }
+  const lfsTrack = (pattern: string): Promise<GitResult> => lfsRun(t('lfsTrack', { p: pattern }), ['track', pattern])
+  const lfsUntrack = (pattern: string): Promise<GitResult> => lfsRun(t('lfsUntrack', { p: pattern }), ['untrack', pattern])
+  const lfsLock = (path: string): Promise<GitResult> => lfsRun(t('lfsLock'), ['lock', path])
+  const lfsUnlock = async (path: string, force = false): Promise<void> => {
+    if (force && !(await ui.confirm(t('lfsForceUnlockQ', { path }), undefined, true))) return
+    await lfsRun(t('lfsUnlock'), ['unlock', path, ...(force ? ['--force'] : [])])
+  }
+  const lfsPull = (): Promise<GitResult> => lfsRun(t('lfsPull'), ['pull'])
+
   const stageAll = (): Promise<GitResult> => run('Stage', ['add', '-A'])
   const unstageAll = (): Promise<GitResult> =>
     snap.status.head ? run('Unstage', ['reset', '-q']) : run('Unstage', ['rm', '--cached', '-r', '-q', '.'])
@@ -592,6 +610,11 @@ export function useActions() {
     stageAll,
     unstageAll,
     checkoutPr,
+    lfsTrack,
+    lfsUntrack,
+    lfsLock,
+    lfsUnlock,
+    lfsPull,
     commitMessage: (): Promise<GitResult> => api.claudeCommitMessage(r.repo)
   }
 }
