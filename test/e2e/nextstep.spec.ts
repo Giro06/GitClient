@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from './fixtures'
+import { expect, test, MOD } from './fixtures'
 
 test('the next-step button walks a whole cycle: publish, commit, push, pull, resolve', async ({ app, repo }) => {
   const { page } = app
@@ -21,7 +21,7 @@ test('the next-step button walks a whole cycle: publish, commit, push, pull, res
   await btn.click()
   await expect(page.locator('.tab-page:visible .commit-subject')).toBeFocused()
   await page.keyboard.type('Change readme')
-  await page.keyboard.press('Meta+Shift+Enter') // stage all + commit
+  await page.keyboard.press(`${MOD}+Shift+Enter`) // stage all + commit
   await expect(btn).toHaveText('Push ↑1')
   await btn.click()
   await expect(btn).toHaveText('Up to date')

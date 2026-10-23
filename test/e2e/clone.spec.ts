@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test as base } from '@playwright/test'
@@ -36,9 +36,9 @@ test('picks an account, lists its repos, clones one with that account and opens 
   // isolated git config whose credential helper already holds octo's token
   const store = join(root, 'creds')
   writeFileSync(store, 'https://octo:tok-octo@github.com\n')
-  writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store}\n[user]\n\tname = T\n\temail = t@x\n`)
+  writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store.replace(/\\/g, '/')}\n[user]\n\tname = T\n\temail = t@x\n`)
   const dest = join(root, 'dest')
-  execFileSync('mkdir', ['-p', dest])
+  mkdirSync(dest, { recursive: true })
   const start = tempRepo()
   start.write('a.txt', 'a\n')
   start.commit('start')

@@ -8,9 +8,10 @@ test('terminal tab runs a real shell in the repo', async ({ app, repo }) => {
   // a login shell with a heavy profile can take a while under load: wait for its prompt before typing
   await expect(page.locator('.xterm-host:visible .xterm-rows')).not.toHaveText(/^\s*$/, { timeout: 20_000 })
   await page.locator('.xterm-host:visible .xterm-helper-textarea').focus()
-  await page.keyboard.type('echo e2e-$((40+2)) && pwd\n')
+  // zsh/bash vs PowerShell
+  await page.keyboard.type(process.platform === 'win32' ? 'echo "e2e-$(40+2)"; pwd\n' : 'echo e2e-$((40+2)) && pwd\n')
   await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText('e2e-42', { timeout: 20_000 })
-  await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText(repo.dir.split('/').pop()!)
+  await expect(page.locator('.xterm-host:visible .xterm-rows')).toContainText(repo.dir.split(/[\\/]/).pop()!)
 })
 
 test('Claude bridge types commit questions into the claude terminal', async ({ app }) => {

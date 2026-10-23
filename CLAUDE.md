@@ -12,7 +12,8 @@ GitKraken-style visual Git client for macOS + Windows: Electron + React + TypeSc
 - `npm test` — vitest unit/integration tests; single file: `npx vitest run test/merge.test.ts`; single test: `npx vitest run -t "stages exactly one hunk"`
 - `npm run test:e2e` — Playwright drives the real built Electron app (`test/e2e`, builds first); single test: `npx playwright test test/e2e/merge.spec.ts:26`. `npm run test:all` runs both.
 - `npm run check` — typecheck + unit + E2E; run before every commit. Every feature or bug fix ships with a unit test and, if it touches the UI, an E2E test that drives the real app.
-- `npm run dist:mac` / `npm run dist:win` — electron-builder packages
+- `npm run dist:mac` / `npm run dist:win` — electron-builder packages; `npm run install:mac` builds and copies the app to /Applications
+- CI (`.github/workflows/ci.yml`) runs typecheck + unit + E2E on macOS **and Windows** on every push. Windows is otherwise untested locally: keep shortcuts `metaKey || ctrlKey`, use `MOD` in E2E, never pass prompt text as a command-line argument (cmd.exe), forward slashes in git config values.
 - Headless screenshot for checking UI: `GITCLIENT_SHOT=out.png GITCLIENT_REPO=/path/to/repo npx electron .` (after `npm run build`). Optional `GITCLIENT_JS` runs in the page before capture, `GITCLIENT_JS_WAIT` ms delays it. Renderer console is forwarded to stdout in this mode.
 
 ## Architecture

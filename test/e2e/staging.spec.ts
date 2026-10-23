@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from './fixtures'
+import { expect, test, MOD } from './fixtures'
 
 const twenty = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
 
@@ -88,7 +88,7 @@ test('undo a commit from the toolbar and redo it with the keyboard', async ({ ap
   await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Initial commit')
   expect(repo.sh('diff', '--cached', '--name-only').trim()).toBe('f.txt') // changes kept, staged
   await page.locator('.graph').focus()
-  await page.keyboard.press('Meta+Shift+Z')
+  await page.keyboard.press(`${MOD}+Shift+Z`)
   await expect.poll(() => repo.sh('log', '-1', '--format=%s').trim()).toBe('Will be undone')
 })
 

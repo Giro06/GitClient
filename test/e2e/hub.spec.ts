@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test as base } from '@playwright/test'
 import { startFakeGitHub } from './fakeGitHub'
-import { expect, launch } from './fixtures'
+import { expect, launch, MOD } from './fixtures'
 
 const test = base
 
@@ -37,7 +37,7 @@ test('repo hub lists local and GitHub repos, opens and clones them', async () =>
   })
   const store = join(root, 'creds')
   writeFileSync(store, 'https://chef:tok@github.com\n')
-  writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store}\n[user]\n\tname = T\n\temail = t@x\n`)
+  writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store.replace(/\\/g, '/')}\n[user]\n\tname = T\n\temail = t@x\n`)
   mkdirSync(join(root, 'dest'))
   const app = await launch(
     '',
@@ -60,7 +60,7 @@ test('repo hub lists local and GitHub repos, opens and clones them', async () =>
     await hub.getByPlaceholder(/Find a repository/).press('Enter')
     await expect(page.locator('.tab.active')).toContainText('Beta')
     // the drawer (⌘⇧O) clones a GitHub-only repo and opens it in a new tab
-    await page.keyboard.press('Meta+Shift+o')
+    await page.keyboard.press(`${MOD}+Shift+o`)
     const drawer = page.locator('.hub-drawer')
     await expect(drawer.locator('.hub-row', { hasText: 'Beta' })).toContainText('open')
     await drawer.locator('.hub-row', { hasText: 'gamma' }).getByRole('button', { name: 'Clone', exact: true }).click()

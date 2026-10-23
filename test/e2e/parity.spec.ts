@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, MOD } from './fixtures'
 
 const bareOf = new Map<string, string>()
 
@@ -263,7 +263,7 @@ test.describe('commit actions', () => {
   test('multi-select: diff of two commits and cherry-pick both', async ({ app, repo }) => {
     const { page } = app
     await row(page, 'F1 feature start').click()
-    await row(page, 'F2 feature more').click({ modifiers: ['Meta'] })
+    await row(page, 'F2 feature more').click({ modifiers: [MOD] })
     await expect(page.locator('.right')).toContainText('2 commits selected')
     await pick(page, row(page, 'F2 feature more'), 'Cherry pick 2 commits')
     await expect.poll(() => log(repo).slice(0, 2)).toEqual(['F2 feature more', 'F1 feature start'])
@@ -349,20 +349,20 @@ test.describe('tabs, panels, keyboard', () => {
     await expect(page.locator('.tab')).toHaveCount(3)
     await pick(page, page.locator('.tab').first(), 'Close other tabs')
     await expect(page.locator('.tab')).toHaveCount(1)
-    await page.keyboard.press('Meta+Shift+T')
+    await page.keyboard.press(`${MOD}+Shift+T`)
     await expect(page.locator('.tab')).toHaveCount(2)
   })
 
   test('shortcuts: panels, branch, stage all, commit, j/k, help', async ({ app, repo }) => {
     const { page } = app
     await page.locator('.graph').focus()
-    await page.keyboard.press('Meta+j')
+    await page.keyboard.press(`${MOD}+j`)
     await expect(page.locator('.tab-page:visible .sidebar')).toBeHidden()
-    await page.keyboard.press('Meta+j')
-    await page.keyboard.press('Meta+k')
+    await page.keyboard.press(`${MOD}+j`)
+    await page.keyboard.press(`${MOD}+k`)
     await expect(page.locator('.tab-page:visible .right')).toBeHidden()
-    await page.keyboard.press('Meta+k')
-    await page.keyboard.press('Meta+b')
+    await page.keyboard.press(`${MOD}+k`)
+    await page.keyboard.press(`${MOD}+b`)
     await expect(page.getByLabel('Branch name')).toBeVisible()
     await page.keyboard.press('Escape')
     await page.locator('.graph').focus()
@@ -376,21 +376,21 @@ test.describe('tabs, panels, keyboard', () => {
     await expect(page.locator('.g-row.selected .g-msg')).toHaveText(here)
     repo.write('new.txt', 'n\n')
     await expect(page.locator('.g-row.wip')).toBeVisible()
-    await page.keyboard.press('Meta+Shift+s')
+    await page.keyboard.press(`${MOD}+Shift+s`)
     await expect.poll(() => repo.sh('diff', '--cached', '--name-only').trim()).toBe('new.txt')
-    await page.keyboard.press('Meta+Shift+m')
+    await page.keyboard.press(`${MOD}+Shift+m`)
     await expect(page.locator('.tab-page:visible .commit-subject')).toBeFocused()
     await page.keyboard.type('Keyboard commit')
-    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.press(`${MOD}+Enter`)
     await expect.poll(() => log(repo)[0]).toBe('Keyboard commit')
     await page.locator('.graph').focus()
-    await page.keyboard.press('Meta+/')
+    await page.keyboard.press(`${MOD}+/`)
     await expect(page.locator('.shortcuts')).toContainText('Fetch')
   })
 
   test('command palette runs actions', async ({ app }) => {
     const { page } = app
-    await page.keyboard.press('Meta+Shift+p')
+    await page.keyboard.press(`${MOD}+Shift+p`)
     await page.getByPlaceholder('Type a command').fill('stash')
     await expect(page.locator('.palette-item').first()).toContainText('Stash')
     await page.getByPlaceholder('Type a command').fill('checkout feature')
@@ -406,9 +406,9 @@ test.describe('tabs, panels, keyboard', () => {
   })
 
   test('zoom in and reset', async ({ app }) => {
-    await app.page.keyboard.press('Meta+=')
+    await app.page.keyboard.press(`${MOD}+=`)
     await expect.poll(() => app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())).toBeGreaterThan(0)
-    await app.page.keyboard.press('Meta+0')
+    await app.page.keyboard.press(`${MOD}+0`)
     await expect.poll(() => app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())).toBe(0)
   })
 })

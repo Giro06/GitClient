@@ -178,16 +178,25 @@ function defaultShell(): { file: string; args: string[] } {
 }
 
 // ---------- claude headless ----------
+/**
+ * Headless `claude -p`, with the instructions and the material both on stdin. No prompt text on the
+ * command line: on Windows `claude` is a .cmd shim run through cmd.exe, where quotes, newlines and
+ * backticks in an argument would be mangled (or interpreted).
+ */
+export function claudeStdin(prompt: string, input: string): string {
+  return `${prompt}\n\n---\n\n${input}`
+}
+
 function runClaude(cwd: string, prompt: string, input: string): Promise<GitResult> {
   return new Promise((resolve) => {
-    const child = spawn(CLAUDE_BIN, ['-p', prompt], { cwd, shell: process.platform === 'win32', windowsHide: true })
+    const child = spawn(CLAUDE_BIN, ['-p'], { cwd, shell: process.platform === 'win32', windowsHide: true })
     let out = ''
     let err = ''
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err += d))
     child.on('error', (e) => resolve({ ok: false, out: '', err: msg().claudeFail(e.message) }))
     child.on('close', (code) => resolve({ ok: code === 0, out: out.trim(), err }))
-    child.stdin.end(input)
+    child.stdin.end(claudeStdin(prompt, input))
   })
 }
 
