@@ -562,3 +562,16 @@ export async function lfsInfo(repo: string): Promise<LfsInfo> {
   const missing = files.split('\n').filter((l) => / - /.test(l)).length
   return { installed, used: true, patterns, locks: locks.ok ? parseLfsLocks(locks.out) : [], missing }
 }
+
+/**
+ * Commits (all refs) touching a path that contains `q`, or adding/removing the text `q` (pickaxe).
+ * Returns hashes; the graph dims everything else.
+ */
+export async function searchCommits(repo: string, kind: 'path' | 'code', q: string, limit = 3000): Promise<string[]> {
+  if (!q.trim()) return []
+  const args =
+    kind === 'path'
+      ? ['log', '--exclude=refs/stash', '--all', `-n${limit}`, '--format=%H', '--', `:(glob,icase)**/*${q.replace(/[*?[\]]/g, '')}*`, `:(glob,icase)**/*${q.replace(/[*?[\]]/g, '')}*/**`]
+      : ['log', '--exclude=refs/stash', '--all', `-n${limit}`, '--format=%H', '-S', q]
+  return (await gitOut(repo, args)).split('\n').filter(Boolean)
+}

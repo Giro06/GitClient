@@ -97,3 +97,15 @@ test('Esc closes the diff view even when focus is elsewhere', async ({ app }) =>
   await expect(page.locator('.diff')).toHaveCount(0)
   await expect(page.locator('.graph')).toBeVisible()
 })
+
+test('search by file path and by code change', async ({ app }) => {
+  const { page } = app
+  await page.getByLabel('Search in').selectOption('path')
+  await page.getByPlaceholder('File or folder name').fill('c.txt')
+  await expect(page.locator('.g-row:not(.dim)')).toHaveCount(1)
+  await expect(page.locator('.g-row:not(.dim)')).toContainText('Fix camera')
+  await page.getByLabel('Search in').selectOption('code')
+  await page.getByPlaceholder('Text added or removed').fill('inv')
+  await expect(page.locator('.g-row:not(.dim)')).toHaveCount(1)
+  await expect(page.locator('.g-row:not(.dim)')).toContainText('Inventory grid')
+})

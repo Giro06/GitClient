@@ -260,6 +260,8 @@ export interface Api {
   /** file content as a data URL at a revision (':' = index, null = working tree); null if absent */
   blob(repo: string, rev: string | null, path: string): Promise<string | null>
   lfs(repo: string): Promise<LfsInfo>
+  /** hashes of commits touching a path containing q, or adding/removing the text q */
+  searchCommits(repo: string, kind: 'path' | 'code', q: string): Promise<string[]>
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>

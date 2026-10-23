@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Commit, Ref } from '../../../shared/types'
+import { api } from '../api'
 import { authorHue, fullTime, initials, relTime, shortHash } from '../format'
 import { assignBranches, BranchInfo, mergedBranchName, refColor, trunkName } from '../branches'
 import { GraphRow, layout, PALETTE, Seg, WIP } from '../graph'
@@ -258,7 +259,7 @@ function MergeSubject({ subject, trunk }: { subject: string; trunk: string | nul
 }
 
 export function GraphView() {
-  const { snap, selection, select, layout: uiLayout, setLayout, filter, setFilter } = useRepo()
+  const { snap, repo, selection, select, layout: uiLayout, setLayout, filter, setFilter } = useRepo()
   const ui = useUi()
   const st = snap.status
   const dirtyCount = st.staged.length + st.unstaged.length + st.conflicted.length
@@ -309,15 +310,27 @@ export function GraphView() {
     return m
   }, [snap.refs])
 
+  // Search: message / author / sha locally; file path and code change (pickaxe) through git.
+  const [searchKind, setSearchKind] = useState<'text' | 'path' | 'code'>('text')
+  const [found, setFound] = useState<Set<string> | null>(null)
   const q = query.trim().toLowerCase()
+  useEffect(() => {
+    if (searchKind === 'text' || !query.trim()) return setFound(null)
+    let live = true
+    const id = setTimeout(() => api.searchCommits(repo, searchKind, query.trim()).then((h) => live && setFound(new Set(h))), 300)
+    return () => {
+      live = false
+      clearTimeout(id)
+    }
+  }, [searchKind, query, repo, snap.commits])
   const matches = useMemo(() => {
     if (!q) return null
     const s = new Set<number>()
     commits.forEach((c, i) => {
-      if (c.subject.toLowerCase().includes(q) || c.author.toLowerCase().includes(q) || c.hash.startsWith(q)) s.add(i)
+      if (searchKind === 'text' ? c.subject.toLowerCase().includes(q) || c.author.toLowerCase().includes(q) || c.hash.startsWith(q) : found?.has(c.hash)) s.add(i)
     })
     return s
-  }, [q, commits])
+  }, [q, commits, searchKind, found])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -450,8 +463,13 @@ export function GraphView() {
           {t('colMessage')}
           <div className="g-search">
             <Icon name="search" size={12} />
+            <select className="g-search-kind" value={searchKind} onChange={(e) => setSearchKind(e.target.value as 'text' | 'path' | 'code')} aria-label={t('searchKind')}>
+              <option value="text">{t('searchText')}</option>
+              <option value="path">{t('searchPath')}</option>
+              <option value="code">{t('searchCode')}</option>
+            </select>
             <input
-              placeholder={t('searchPh')}
+              placeholder={searchKind === 'text' ? t('searchPh') : searchKind === 'path' ? t('searchPathPh') : t('searchCodePh')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {

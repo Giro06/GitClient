@@ -523,6 +523,13 @@ const en = {
   lfsMissing_one: 'Download 1 LFS file',
   lfsLockedBy: 'Locked by @{owner}',
 
+  searchKind: 'Search in',
+  searchText: 'Message',
+  searchPath: 'File',
+  searchCode: 'Code',
+  searchPathPh: 'File or folder name',
+  searchCodePh: 'Text added or removed',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -1037,6 +1044,13 @@ const tr: Record<Key, string> = {
   lfsMissing: '{n} LFS dosyasını indir',
   lfsMissing_one: '1 LFS dosyasını indir',
   lfsLockedBy: '@{owner} tarafından kilitli',
+
+  searchKind: 'Arama alanı',
+  searchText: 'Mesaj',
+  searchPath: 'Dosya',
+  searchCode: 'Kod',
+  searchPathPh: 'Dosya ya da klasör adı',
+  searchCodePh: 'Eklenen ya da silinen metin',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',
