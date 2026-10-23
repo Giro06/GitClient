@@ -546,6 +546,18 @@ const en = {
   wtCheckedOutAt: 'Checked out in a worktree: {path}',
   errWorktreeBusy: 'That branch is checked out in another worktree ({path}).',
 
+  appearance: 'Appearance',
+  appearanceTheme: 'Theme',
+  appearanceDensity: 'Graph density',
+  theme_dark: 'Dark',
+  theme_light: 'Light',
+  theme_system: 'Follow the system',
+  density_compact: 'Compact',
+  density_normal: 'Default',
+  density_comfortable: 'Comfortable',
+
+  longLine: '… {n} more characters',
+
   // time
   justNow: 'just now',
   minAgo: '{n} min ago',
@@ -1083,6 +1095,18 @@ const tr: Record<Key, string> = {
   wtPrune: 'Temizle (klasör silinmiş)',
   wtCheckedOutAt: 'Bir worktree\'de açık: {path}',
   errWorktreeBusy: "Bu branch başka bir worktree'de açık ({path}).",
+
+  appearance: 'Görünüm',
+  appearanceTheme: 'Tema',
+  appearanceDensity: 'Grafik yoğunluğu',
+  theme_dark: 'Koyu',
+  theme_light: 'Açık',
+  theme_system: 'Sistemi takip et',
+  density_compact: 'Sıkışık',
+  density_normal: 'Varsayılan',
+  density_comfortable: 'Rahat',
+
+  longLine: '… {n} karakter daha',
 
   justNow: 'az önce',
   minAgo: '{n} dk önce',

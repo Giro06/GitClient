@@ -10,13 +10,14 @@ import { useUi } from '../ui'
 import { Icon } from './Icon'
 import { CiDot, DRAG_MIME } from './Sidebar'
 import { useMenus } from '../menus'
+import { avatarStyle, density, ROW_HEIGHTS } from '../appearance'
 import { WipComposer } from './WipComposer'
 import { t } from '../i18n'
 
-const ROW_H = 30
+const ROW_H = ROW_HEIGHTS[density()]
 const LANE_W = 20
 const PAD = 8
-const NODE_R = 9
+const NODE_R = ROW_H < 28 ? 8 : 9
 
 const laneX = (i: number): number => PAD + i * LANE_W + LANE_W / 2
 const yOf = (y: Seg['y1']): number => (y === 'top' ? 0 : y === 'mid' ? ROW_H / 2 : ROW_H)
@@ -223,8 +224,8 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         ) : (
           <g>
             <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R + 1.5} fill={color} />
-            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 0.5} fill={`hsl(${authorHue(c.author)} 38% 24%)`} />
-            <text x={laneX(g.col)} y={ROW_H / 2 + 3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill={`hsl(${authorHue(c.author)} 85% 82%)`}>
+            <circle cx={laneX(g.col)} cy={ROW_H / 2} r={NODE_R - 0.5} style={{ fill: avatarStyle(authorHue(c.author)).background }} />
+            <text x={laneX(g.col)} y={ROW_H / 2 + 3.5} textAnchor="middle" fontSize="9" fontWeight="700" style={{ fill: avatarStyle(authorHue(c.author)).color }}>
               {initials(c.author)}
             </text>
           </g>

@@ -6,6 +6,8 @@ import { authorHue, fullTime, initials, relTime, shortHash } from '../format'
 import { t } from '../i18n'
 import { useRepo } from '../repo'
 import { DiffView } from './DiffView'
+import { avatarStyle } from '../appearance'
+import { highlightLine, languageFor } from '../highlight'
 import { Icon } from './Icon'
 
 
@@ -13,6 +15,7 @@ import { Icon } from './Icon'
 export function FileView() {
   const { repo, fileView, openFile, select } = useRepo()
   const { path, tab, rev } = fileView!
+  const lang = languageFor(path)
   const [history, setHistory] = useState<FileHistoryEntry[] | null>(null)
   const [picked, setPicked] = useState<FileHistoryEntry | null>(null)
   const [lines, setLines] = useState<BlameLine[] | null>(null)
@@ -71,7 +74,7 @@ export function FileView() {
             {!history && <div className="muted pad">{t('loading')}</div>}
             {history?.map((h) => (
               <div key={h.hash} className={`fh-item${picked?.hash === h.hash ? ' on' : ''}`} onClick={() => setPicked(h)} onDoubleClick={() => select({ kind: 'commit', hash: h.hash })}>
-                <span className="avatar sm" style={{ background: `hsl(${authorHue(h.author)} 38% 24%)`, color: `hsl(${authorHue(h.author)} 85% 82%)` }}>{initials(h.author)}</span>
+                <span className="avatar sm" style={avatarStyle(authorHue(h.author))}>{initials(h.author)}</span>
                 <div className="fh-main">
                   <div className="fh-subject">{h.subject}</div>
                   <div className="muted small">
@@ -113,7 +116,7 @@ export function FileView() {
                             <span className="muted small">{t('notCommitted')}</span>
                           ) : (
                             <span className="bl-info" onClick={() => select({ kind: 'commit', hash: l.hash })}>
-                              <span className="avatar xs" style={{ background: `hsl(${authorHue(l.author)} 38% 24%)`, color: `hsl(${authorHue(l.author)} 85% 82%)` }}>{initials(l.author)}</span>
+                              <span className="avatar xs" style={avatarStyle(authorHue(l.author))}>{initials(l.author)}</span>
                               <span className="bl-summary">{l.summary}</span>
                               <span className="bl-date">{relTime(l.date)}</span>
                               <button
@@ -134,7 +137,7 @@ export function FileView() {
                           ))}
                       </td>
                       <td className="ln">{l.line}</td>
-                      <td className="code">{l.text || ' '}</td>
+                      <td className="code" dangerouslySetInnerHTML={{ __html: highlightLine(l.text, lang) || ' ' }} />
                     </tr>
                   )
                 })}

@@ -4,6 +4,7 @@ import { api } from '../api'
 import { sendToClaude } from '../bridge'
 import { buildPatch, DiffLine, Hunk, pairChanges, parseDiff, splitRows, wordDiff } from '../diff'
 import { getPref, setPref } from '../prefs'
+import { highlightLine, languageFor } from '../highlight'
 import { shortHash } from '../format'
 import { useRepo } from '../repo'
 import { useUi } from '../ui'
@@ -92,6 +93,8 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
     await refresh()
     openDiff(null)
   }
+
+  const lang = languageFor(src.path)
 
   const jump = (d: 1 | -1): void => {
     if (!fd?.hunks.length) return
@@ -202,9 +205,9 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
                 )}
               </div>
               {mode === 'split' ? (
-                <SplitHunk h={h} />
+                <SplitHunk h={h} lang={lang} />
               ) : (
-                <InlineHunk h={h} isSel={(li) => sel?.hunk === hi && sel.lines.has(li)} pickable={editable} onPick={(li, e) => clickLine(hi, li, e)} />
+                <InlineHunk lang={lang} h={h} isSel={(li) => sel?.hunk === hi && sel.lines.has(li)} pickable={editable} onPick={(li, e) => clickLine(hi, li, e)} />
               )}
             </div>
           )
@@ -216,20 +219,37 @@ export function DiffView({ source, embedded }: { source?: DiffSource; embedded?:
 }
 
 /** Line text with the changed words of a modified line highlighted. */
-function Code({ line, partner }: { line: DiffLine; partner?: DiffLine }) {
+/** Lines longer than this (Unity's serialized blobs, minified files) are cut until expanded. */
+const LONG_LINE = 400
+
+function Code({ line, partner, lang }: { line: DiffLine; partner?: DiffLine; lang: string | null }) {
+  const [open, setOpen] = useState(false)
   if (line.kind === 'meta') return <i>{line.text}</i>
-  if (!partner || (line.kind !== 'add' && line.kind !== 'del')) return <>{line.text || ' '}</>
+  const hl = (text: string) => ({ __html: highlightLine(text, lang) || ' ' })
+  if (line.text.length > LONG_LINE && !open)
+    return (
+      <>
+        <span dangerouslySetInnerHTML={hl(line.text.slice(0, LONG_LINE))} />
+        <button className="long-more" onMouseDown={(e) => e.stopPropagation()} onClick={() => setOpen(true)}>
+          {t('longLine', { n: (line.text.length - LONG_LINE).toLocaleString() })}
+        </button>
+      </>
+    )
+  if (!partner || (line.kind !== 'add' && line.kind !== 'del')) return <span dangerouslySetInnerHTML={hl(line.text)} />
   const w = line.kind === 'del' ? wordDiff(line.text, partner.text) : wordDiff(partner.text, line.text)
-  if (!w) return <>{line.text || ' '}</>
+  if (!w) return <span dangerouslySetInnerHTML={hl(line.text)} />
   const segs = line.kind === 'del' ? w.a : w.b
+  // each segment is highlighted on its own: tokens split by a word change still get color
   return (
     <>
-      {segs.map((s, i) => (s.changed ? <span key={i} className={line.kind === 'add' ? 'w-add' : 'w-del'}>{s.text}</span> : <span key={i}>{s.text}</span>))}
+      {segs.map((s, i) => (
+        <span key={i} className={s.changed ? (line.kind === 'add' ? 'w-add' : 'w-del') : undefined} dangerouslySetInnerHTML={hl(s.text)} />
+      ))}
     </>
   )
 }
 
-function InlineHunk({ h, isSel, pickable, onPick }: { h: Hunk; isSel(i: number): boolean; pickable: boolean; onPick(i: number, e: React.MouseEvent): void }) {
+function InlineHunk({ h, isSel, pickable, onPick, lang }: { h: Hunk; isSel(i: number): boolean; pickable: boolean; onPick(i: number, e: React.MouseEvent): void; lang: string | null }) {
   const pairs = useMemo(() => pairChanges(h), [h])
   return (
     <table className="diff-table">
@@ -240,7 +260,7 @@ function InlineHunk({ h, isSel, pickable, onPick }: { h: Hunk; isSel(i: number):
             <td className="ln">{l.newNo ?? ''}</td>
             <td className="sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''}</td>
             <td className="code">
-              <Code line={l} partner={pairs.has(li) ? h.lines[pairs.get(li)!] : undefined} />
+              <Code line={l} lang={lang} partner={pairs.has(li) ? h.lines[pairs.get(li)!] : undefined} />
             </td>
           </tr>
         ))}
@@ -249,7 +269,7 @@ function InlineHunk({ h, isSel, pickable, onPick }: { h: Hunk; isSel(i: number):
   )
 }
 
-function SplitHunk({ h }: { h: Hunk }) {
+function SplitHunk({ h, lang }: { h: Hunk; lang: string | null }) {
   const rows = useMemo(() => splitRows(h), [h])
   const pairs = useMemo(() => pairChanges(h), [h])
   const cell = (side: 'left' | 'right', c?: { line: DiffLine; idx: number }) =>
@@ -257,7 +277,7 @@ function SplitHunk({ h }: { h: Hunk }) {
       <>
         <td className="ln">{side === 'left' ? c.line.oldNo ?? '' : c.line.newNo ?? ''}</td>
         <td className={`code ${c.line.kind}`}>
-          <Code line={c.line} partner={pairs.has(c.idx) ? h.lines[pairs.get(c.idx)!] : undefined} />
+          <Code line={c.line} lang={lang} partner={pairs.has(c.idx) ? h.lines[pairs.get(c.idx)!] : undefined} />
         </td>
       </>
     ) : (

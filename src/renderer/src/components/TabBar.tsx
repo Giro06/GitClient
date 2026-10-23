@@ -3,6 +3,7 @@ import type { Tab } from '../App'
 import { lang, setLang, t } from '../i18n'
 import { Icon } from './Icon'
 import { useUi } from '../ui'
+import { density, setDensity, setTheme, theme } from '../appearance'
 
 interface Props {
   tabs: Tab[]
@@ -83,6 +84,24 @@ export function TabBar({ tabs, active, onSelect, onClose, onAdd, onMove, onClose
           <Icon name="plus" size={14} />
         </button>
       </div>
+      <button
+        className="appearance-btn"
+        title={t('appearance')}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+          const th = theme()
+          const de = density()
+          ui.menu({ clientX: r.left - 160, clientY: r.bottom + 4 }, [
+            { label: t('appearanceTheme'), disabled: true },
+            ...(['dark', 'light', 'system'] as const).map((x) => ({ label: `${th === x ? '✓ ' : '   '}${t(`theme_${x}`)}`, onClick: () => setTheme(x) })),
+            { separator: true },
+            { label: t('appearanceDensity'), disabled: true },
+            ...(['compact', 'normal', 'comfortable'] as const).map((x) => ({ label: `${de === x ? '✓ ' : '   '}${t(`density_${x}`)}`, onClick: () => de !== x && setDensity(x) }))
+          ])
+        }}
+      >
+        <Icon name="sun" size={14} />
+      </button>
       <div className="lang-switch" title={t('language')}>
         {(['en', 'tr'] as const).map((l) => (
           <button key={l} className={lang === l ? 'on' : ''} onClick={() => lang !== l && setLang(l)}>

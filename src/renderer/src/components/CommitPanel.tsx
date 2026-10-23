@@ -6,6 +6,7 @@ import { useActions, useRepo } from '../repo'
 import { FileList, ListModeToggle } from './FileList'
 import { Icon } from './Icon'
 import { useMenus } from '../menus'
+import { avatarStyle } from '../appearance'
 import { t } from '../i18n'
 
 export const FILE_MIME = 'application/x-gitclient-file'
@@ -76,7 +77,7 @@ export function CommitPanel({ hash }: { hash: string }) {
         <h2 className="cp-subject">{subject}</h2>
         {body.join('\n').trim() && <pre className="cp-body">{body.join('\n').trim()}</pre>}
         <div className="cp-author">
-          <span className="avatar" style={{ background: `hsl(${authorHue(d.author)} 38% 24%)`, color: `hsl(${authorHue(d.author)} 85% 82%)` }}>
+          <span className="avatar" style={avatarStyle(authorHue(d.author))}>
             {initials(d.author)}
           </span>
           <div>
