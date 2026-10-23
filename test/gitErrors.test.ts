@@ -28,3 +28,10 @@ describe('explainGitError', () => {
     expect(explainGitError('something odd happened')).toBeNull()
   })
 })
+
+describe('worktree errors', () => {
+  it('points at the worktree that has the branch', () => {
+    const e = explainGitError("fatal: 'feature' is already used by worktree at '/Users/x/game-feature'")
+    expect(e).toEqual({ key: 'errWorktreeBusy', params: { path: '/Users/x/game-feature' }, action: 'openWorktree' })
+  })
+})

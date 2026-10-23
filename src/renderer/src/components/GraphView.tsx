@@ -94,7 +94,8 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
   }, [refs])
 
   const [refsOpen, setRefsOpen] = useState(false)
-  const { prs } = useRepo()
+  const { prs, snap: rsnap } = useRepo()
+  const wtOf = (p: (typeof pills)[number]) => (p.local && !p.local.isCurrent ? rsnap.worktrees.find((w) => !w.main && w.branch === p.local!.name) : undefined)
   const pr = (p: (typeof pills)[number]) => {
     const name = p.local?.name ?? p.remote[0]?.name.split('/').slice(1).join('/')
     return name ? prs?.find((x) => x.head === name) : undefined
@@ -126,6 +127,11 @@ const Row = memo(function Row({ c, g, width, refs, selected, isHead, dim, refsW,
         title={[p.local?.name, ...p.remote.map((x) => x.name), p.tag?.name].filter(Boolean).join('\n')}
       >
         {p.local?.isCurrent && <Icon name="check" size={11} />}
+        {wtOf(p) && (
+          <span className="pill-wt" title={t('wtCheckedOutAt', { path: wtOf(p)!.path })}>
+            <Icon name="tree" size={10} />
+          </span>
+        )}
         <span className="pill-label">{p.label}</span>
         {pr(p) && (
           <span className="pill-pr" title={`#${pr(p)!.number} ${pr(p)!.title}`} onClick={(e) => (e.stopPropagation(), window.open(pr(p)!.url))}>

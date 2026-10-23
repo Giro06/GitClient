@@ -13,6 +13,7 @@ import type {
   FileHistoryEntry,
   GitResult,
   Identity,
+  Worktree as WorktreeT,
   Ref,
   RepoOp,
   RepoSnapshot,
@@ -199,13 +200,16 @@ export async function identity(repo: string): Promise<Identity> {
 
 export async function snapshot(repo: string, filter?: GraphFilter): Promise<RepoSnapshot> {
   const st = await status(repo)
-  const [commits, refList, stashList, ident, remotes] = await Promise.all([
+  const [commits, refList, stashList, ident, remotes, wts] = await Promise.all([
     log(repo, st.head !== null, filter),
     refs(repo),
     stashes(repo),
     identity(repo),
-    gitOut(repo, ['remote'])
+    gitOut(repo, ['remote']),
+    gitOut(repo, ['worktree', 'list', '--porcelain'])
   ])
+  // Status of each extra worktree only when there are any (the common case is a single tree).
+  const worktreeInfo = parseWorktrees(wts).length > 1 ? await worktrees(repo) : []
   return {
     path: repo,
     name: basename(repo),
@@ -214,7 +218,8 @@ export async function snapshot(repo: string, filter?: GraphFilter): Promise<Repo
     stashes: stashList,
     status: st,
     identity: ident,
-    remotes: remotes.split('\n').filter(Boolean)
+    remotes: remotes.split('\n').filter(Boolean),
+    worktrees: worktreeInfo
   }
 }
 
@@ -574,4 +579,36 @@ export async function searchCommits(repo: string, kind: 'path' | 'code', q: stri
       ? ['log', '--exclude=refs/stash', '--all', `-n${limit}`, '--format=%H', '--', `:(glob,icase)**/*${q.replace(/[*?[\]]/g, '')}*`, `:(glob,icase)**/*${q.replace(/[*?[\]]/g, '')}*/**`]
       : ['log', '--exclude=refs/stash', '--all', `-n${limit}`, '--format=%H', '-S', q]
   return (await gitOut(repo, args)).split('\n').filter(Boolean)
+}
+
+export type Worktree = WorktreeT
+
+/** `git worktree list --porcelain`: blocks of "worktree <path>", "HEAD <sha>", "branch refs/heads/x" | "detached", flags. */
+export function parseWorktrees(out: string): Omit<Worktree, 'dirty'>[] {
+  return out
+    .split(/\n\n+/)
+    .map((block) => block.split('\n').filter(Boolean))
+    .filter((lines) => lines[0]?.startsWith('worktree '))
+    .map((lines, i) => {
+      const get = (k: string): string | undefined => lines.find((l) => l === k || l.startsWith(`${k} `))
+      return {
+        path: get('worktree')!.slice(9),
+        head: get('HEAD')?.slice(5) ?? null,
+        branch: get('branch')?.slice(7).replace(/^refs\/heads\//, '') ?? null,
+        main: i === 0,
+        locked: !!get('locked'),
+        prunable: !!get('prunable')
+      }
+    })
+    .filter((w) => !w.path.endsWith('.git') || w.head) // skip a bare main entry
+}
+
+export async function worktrees(repo: string): Promise<Worktree[]> {
+  const list = parseWorktrees(await gitOut(repo, ['worktree', 'list', '--porcelain']))
+  return Promise.all(
+    list.map(async (w) => ({
+      ...w,
+      dirty: w.prunable ? 0 : (await gitOut(w.path, ['status', '--porcelain'])).split('\n').filter(Boolean).length
+    }))
+  )
 }

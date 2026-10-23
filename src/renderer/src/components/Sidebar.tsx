@@ -5,6 +5,7 @@ import { useMenus } from '../menus'
 import { useUi } from '../ui'
 import { sendToClaude } from '../bridge'
 import { Icon } from './Icon'
+import { api } from '../api'
 import { refColor, trunkName } from '../branches'
 import { t } from '../i18n'
 
@@ -37,7 +38,7 @@ function buildTree(refs: Ref[], strip = 0): TreeNode {
 }
 
 export function Sidebar() {
-  const { snap, prs, lfs } = useRepo()
+  const { snap, prs, lfs, run, openRepo } = useRepo()
   const ui = useUi()
   const menus = useMenus()
   const a = useActions()
@@ -83,6 +84,36 @@ export function Sidebar() {
             </div>
           ))}
         </Section>
+        {snap.worktrees.length > 1 && (
+          <Section id="worktrees" title={t('wtSection')} count={snap.worktrees.length - 1} collapsed={collapsed} toggle={toggle} action={{ title: t('wtAdd'), onClick: () => a.addWorktree() }}>
+            {snap.worktrees
+              .filter((w) => !w.main)
+              .map((w) => (
+                <div
+                  key={w.path}
+                  className={`sb-item wt-item${w.prunable ? ' gone' : ''}`}
+                  style={{ paddingLeft: 26 }}
+                  title={w.path}
+                  onDoubleClick={() => !w.prunable && openRepo(w.path)}
+                  onContextMenu={(e) =>
+                    ui.menu(e, [
+                      { label: t('wtOpen'), disabled: w.prunable, onClick: () => openRepo(w.path) },
+                      { label: t('wtOpenClaude'), disabled: w.prunable, onClick: () => a.openWorktreeWithClaude(w.path) },
+                      { label: t('m_openInFm'), disabled: w.prunable, onClick: () => api.showInFolder(w.path, '.') },
+                      { separator: true },
+                      w.prunable
+                        ? { label: t('wtPrune'), onClick: () => run(t('wtPrune'), ['worktree', 'prune']) }
+                        : { label: t('wtRemove'), danger: true, onClick: () => a.removeWorktree(w) }
+                    ])
+                  }
+                >
+                  <Icon name="tree" size={12} />
+                  <span className="sb-label">{w.branch ?? w.head?.slice(0, 7)}</span>
+                  {w.dirty > 0 && <span className="wt-dirty" title={t('wtDirty', { n: w.dirty })}>{w.dirty}</span>}
+                </div>
+              ))}
+          </Section>
+        )}
         {prs && (
           <Section id="prs" title={t('prSection')} count={prs.length} collapsed={collapsed} toggle={toggle}>
             {prs.map((pr) => (

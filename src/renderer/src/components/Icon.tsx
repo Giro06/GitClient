@@ -27,6 +27,7 @@ const PATHS: Record<string, string> = {
   list: 'M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01',
   repos: 'M2.5 3.5h4l1.5 1.5h5.5v7.5h-11zM2.5 7h11',
   refresh: 'M13 8a5 5 0 1 1-1.5-3.55M13 2.5v3h-3',
+  tree: 'M4 2.5v11M4 6h4.5a2 2 0 0 1 2 2v5.5M4 2.5h.01M10.5 13.5h.01',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5'
 }
 

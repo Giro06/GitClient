@@ -497,6 +497,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     if (ex.action === 'setUpstream' && branch) actions.push({ label: `Push -u origin ${branch}`, onClick: () => run('Push', ['push', '-u', 'origin', branch]) })
     if (ex.action === 'pull') actions.push({ label: t('pullRebaseThenPush'), onClick: async () => (await run('Pull', ['pull', '--rebase'])).ok && run('Push', ['push']) })
     if (ex.action === 'commitOrStash') actions.push({ label: t('stash'), onClick: () => run('Stash', ['stash', 'push', '-u']) })
+    if (ex.action === 'openWorktree' && ex.params?.path) actions.push({ label: t('wtOpen'), onClick: () => onOpenRepo(ex.params!.path) })
     // "Repository not found" from GitHub hides the real reason; ask the API with each signed-in account.
     if (ex.key === 'errRepoNotFound' || ex.key === 'errNoPermission') {
       api.github.diagnose(repo).then(async (d) => {
@@ -586,6 +587,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         reloadPrs,
         lfs,
         reloadLfs,
+        openRepo: onOpenRepo,
         draft,
         setDraft,
         openPrDialog: (branch: string) => setPrDialog(branch)

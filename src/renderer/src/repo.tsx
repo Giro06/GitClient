@@ -6,6 +6,7 @@ import { trunkName } from './branches'
 import { sendToClaude } from './bridge'
 import { shortHash } from './format'
 import { useUi } from './ui'
+import { setPref } from './prefs'
 import { t } from './i18n'
 
 export interface FileViewState {
@@ -63,6 +64,8 @@ export interface RepoCtx {
   prs: import('../../shared/types').PullRequest[] | null
   /** Git LFS state; null until loaded */
   lfs: import('../../shared/types').LfsInfo | null
+  /** open another repository (or worktree) in a tab */
+  openRepo(path: string): void
   reloadLfs(): Promise<void>
   reloadPrs(): Promise<void>
   draft: import('./commit').Draft
@@ -548,6 +551,39 @@ export function useActions() {
   }
   const lfsPull = (): Promise<GitResult> => lfsRun(t('lfsPull'), ['pull'])
 
+  // ---------- worktrees ----------
+  /** New worktree next to the repo folder, on a new or existing branch; optionally opened (with Claude Code). */
+  const addWorktree = async (branch?: string): Promise<void> => {
+    const repoDir = r.repo.replace(/[\\/]+$/, '')
+    const parent = repoDir.slice(0, Math.max(repoDir.lastIndexOf('/'), repoDir.lastIndexOf('\\')))
+    const name = repoDir.slice(parent.length + 1)
+    const v = await ui.prompt({
+      title: t('wtAdd'),
+      fields: [
+        { name: 'branch', label: t('wtBranch'), value: branch ?? '', placeholder: 'agent/task-1' },
+        { name: 'path', label: t('wtPath'), value: branch ? `${parent}/${name}-${branch.replace(/[\\/]/g, '-')}` : '', placeholder: `${parent}/${name}-…` },
+        { name: 'claude', label: t('wtOpenClaude'), type: 'checkbox', value: 'true' }
+      ],
+      okLabel: t('create')
+    })
+    const b = String(v?.branch ?? '').trim()
+    if (!b) return
+    const path = String(v!.path).trim() || `${parent}/${name}-${b.replace(/[\\/]/g, '-')}`
+    const args = localExists(b) ? ['worktree', 'add', path, b] : ['worktree', 'add', '-b', b, path]
+    const res = await run(t('wtAdd'), args)
+    if (!res.ok) return
+    if (v!.claude) setPref(`repo:${path}`, { termOpen: true, termHeight: 320 })
+    r.openRepo(path)
+  }
+  const removeWorktree = async (w: import('../../shared/types').Worktree): Promise<void> => {
+    if (!(await ui.confirm(t('wtRemoveQ', { path: w.path }), w.dirty ? t('wtDirty', { n: w.dirty }) : undefined, true))) return
+    await run(t('wtRemove'), ['worktree', 'remove', ...(w.dirty ? ['--force'] : []), w.path])
+  }
+  const openWorktreeWithClaude = (path: string): void => {
+    setPref(`repo:${path}`, { termOpen: true, termHeight: 320 })
+    r.openRepo(path)
+  }
+
   const stageAll = (): Promise<GitResult> => run('Stage', ['add', '-A'])
   const unstageAll = (): Promise<GitResult> =>
     snap.status.head ? run('Unstage', ['reset', '-q']) : run('Unstage', ['rm', '--cached', '-r', '-q', '.'])
@@ -610,6 +646,9 @@ export function useActions() {
     stageAll,
     unstageAll,
     checkoutPr,
+    addWorktree,
+    removeWorktree,
+    openWorktreeWithClaude,
     lfsTrack,
     lfsUntrack,
     lfsLock,

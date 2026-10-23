@@ -1,7 +1,7 @@
 // Turn raw git stderr into something a person can act on.
 import { Key } from './i18n'
 
-export type ErrorAction = 'signin' | 'setUpstream' | 'pull' | 'commitOrStash'
+export type ErrorAction = 'signin' | 'setUpstream' | 'pull' | 'commitOrStash' | 'openWorktree'
 
 export interface ExplainedError {
   key: Key
@@ -26,7 +26,8 @@ const RULES: { re: RegExp; key: Key; action?: ErrorAction; host?: boolean }[] = 
   { re: /CONFLICT|Automatic merge failed|could not apply/i, key: 'errConflict' },
   { re: /index\.lock': File exists/i, key: 'errLocked' },
   { re: /No remote repository specified|No configured push destination|'origin' does not appear/i, key: 'errNoRemote' },
-  { re: /Please tell me who you are|unable to auto-detect email address/i, key: 'errNoIdentity', action: 'signin' }
+  { re: /Please tell me who you are|unable to auto-detect email address/i, key: 'errNoIdentity', action: 'signin' },
+  { re: /is already (?:checked out|used by worktree) at '([^']+)'/i, key: 'errWorktreeBusy', action: 'openWorktree' }
 ]
 
 export function explainGitError(stderr: string): ExplainedError | null {
@@ -34,6 +35,7 @@ export function explainGitError(stderr: string): ExplainedError | null {
     const m = r.re.exec(stderr)
     if (m) {
       const host = r.host ? (/https?:\/\/([^'/]+)/.exec(stderr)?.[1] ?? 'GitHub') : ''
+      if (r.action === 'openWorktree') return { key: r.key, params: { path: m[1] }, action: r.action }
       return { key: r.key, params: host ? { host } : undefined, action: r.action }
     }
   }

@@ -71,6 +71,10 @@ export function useMenus() {
       }
     }
     items.push(SEP, { label: t('branchHere'), onClick: () => a.createBranch(ref.name) })
+    // GitKraken: "Create worktree from {branch}" (a branch already checked out elsewhere opens that worktree)
+    const wt = snap.worktrees.find((w) => w.branch === (ref.kind === 'remote' ? ref.name.split('/').slice(1).join('/') : ref.name))
+    if (wt && !wt.main) items.push({ label: t('wtOpenFor', { name: ref.name }), onClick: () => r.openRepo(wt.path) })
+    else if (!isCur && ref.kind === 'head') items.push({ label: t('wtCreateFrom', { name: ref.name }), onClick: () => a.addWorktree(ref.name) })
     if (ref.kind === 'head') {
       if (!isCur) items.push({ label: t('m_push', { name: ref.name }), onClick: () => a.pushBranch(ref) }, { label: t('m_setUpstream'), onClick: () => a.setUpstream(ref) })
       items.push(SEP, { label: t('m_rename', { name: ref.name }), onClick: () => a.renameBranch(ref) })

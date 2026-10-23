@@ -62,6 +62,16 @@ export interface Settings {
   scanRoots?: string[]
 }
 
+export interface Worktree {
+  path: string
+  head: string | null
+  branch: string | null
+  main: boolean
+  locked: boolean
+  prunable: boolean
+  dirty: number
+}
+
 export interface LfsLock {
   id: string
   path: string
@@ -170,6 +180,8 @@ export interface RepoSnapshot {
   status: RepoStatus
   identity: Identity
   remotes: string[]
+  /** all working trees of the repo (main first); only listed when there is more than one */
+  worktrees: Worktree[]
 }
 
 export interface CommitDetail {
