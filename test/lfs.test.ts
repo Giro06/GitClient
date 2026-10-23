@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { lfsInfo, parseLfsLocks, parseLfsTrack } from '../src/main/git'
+import { lfsInfo, parseLfsAttributes, parseLfsLocks, parseLfsTrack } from '../src/main/git'
 import { tempRepo } from './helpers'
 
 const hasLfs = (() => {
@@ -22,6 +22,23 @@ describe('git lfs', () => {
       { id: '7', path: 'Assets/hero.psd', owner: 'ozan', lockedAt: '2026-10-01T00:00:00Z' }
     ])
     expect(parseLfsLocks('not json')).toEqual([])
+  })
+
+  it('reads LFS patterns from .gitattributes, including nested ones', () => {
+    expect(parseLfsAttributes('# art\n*.psd filter=lfs diff=lfs merge=lfs -text\n*.cs text\n')).toEqual(['*.psd'])
+    expect(parseLfsAttributes('*.fbx filter=lfs diff=lfs merge=lfs -text\n', 'Assets/Art')).toEqual(['Assets/Art/*.fbx'])
+  })
+
+  it.skipIf(!hasLfs)('never modifies the repo (no hooks installed) just by reading LFS state', async () => {
+    r = tempRepo()
+    r.write('.gitattributes', '*.psd filter=lfs diff=lfs merge=lfs -text\n')
+    r.commit('attrs')
+    const info = await lfsInfo(r.dir)
+    expect(info.used).toBe(true)
+    expect(info.patterns).toEqual(['*.psd'])
+    const { existsSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    expect(existsSync(join(r.dir, '.git', 'hooks', 'pre-push'))).toBe(false)
   })
 
   it.skipIf(!hasLfs)('reports a repo that tracks files with LFS', async () => {

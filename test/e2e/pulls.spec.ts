@@ -36,9 +36,12 @@ test('pull requests: listed with CI, created with a Claude description, shown on
   const store = join(root, 'creds')
   writeFileSync(store, 'https://chef:tok@github.com\n')
   writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store}\n`)
-  const app = await launch(r.dir, { GITCLIENT_GITHUB_API: gh.url, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }, (ud) =>
+  const app = await launch(r.dir, { GITCLIENT_GITHUB_API: gh.url, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }, (ud) => {
     writeFileSync(join(ud, 'profiles.json'), JSON.stringify([{ id: 'p', label: 'Chef', name: 'T', email: 't@x', username: 'chef', githubLogin: 'chef', match: [], color: '#18b7d6' }]))
-  )
+    // the fetch URL is the real github.com: a background fetch would fail auth there and git would
+    // drop the stored test token (credential reject), so no auto-fetch in this test
+    writeFileSync(join(ud, 'prefs.json'), JSON.stringify({ autoFetchMinutes: 0 }))
+  })
   try {
     const { page } = app
     // the existing PR, with its failing checks

@@ -1,7 +1,7 @@
 // GitKraken parity: every action GitKraken offers in a context (docs/PARITY.md) must be offered here
 // too AND do the same thing to a real repo. Menus are checked as label lists, actions by inspecting git.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -63,6 +63,8 @@ const sidebarItem = (page: Page, label: string): Locator => page.locator('.tab-p
 const row = (page: Page, subject: string): Locator => page.locator('.tab-page:visible .g-row', { hasText: subject }).first()
 const log = (r: { sh: (...a: string[]) => string }, ref = 'HEAD'): string[] => safe(() => r.sh('log', '--format=%s', ref)).trim().split('\n')
 /** git output for polling: a command failing mid-operation means "not there yet", not a test error. */
+/** true once no rebase is running (scripted rebases pass through intermediate states the log can match) */
+const rebaseDone = (r: { dir: string }): boolean => !existsSync(join(r.dir, '.git', 'rebase-merge')) && !existsSync(join(r.dir, '.git', 'rebase-apply'))
 const safe = (fn: () => string): string => {
   try {
     return fn()
@@ -232,17 +234,17 @@ test.describe('commit actions', () => {
     await pick(app.page, row(app.page, 'B main work'), 'Edit commit message')
     await app.page.getByLabel('Summary').fill('B reworded')
     await app.page.getByRole('button', { name: 'OK', exact: true }).click()
-    await expect.poll(() => log(repo)).toEqual(['C main more', 'B reworded', 'A init'])
+    await expect.poll(() => rebaseDone(repo) && log(repo).join('|')).toBe('C main more|B reworded|A init')
     expect(repo.sh('stash', 'list')).toContain('saved work') // untouched
   })
 
   test('squash a commit into its parent and drop another', async ({ app, repo }) => {
     await pick(app.page, row(app.page, 'C main more'), 'Squash commit')
-    await expect.poll(() => log(repo)).toEqual(['B main work', 'A init'])
+    await expect.poll(() => rebaseDone(repo) && log(repo).join('|')).toBe('B main work|A init')
     expect(repo.sh('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort()).toEqual(['b.txt', 'c.txt'])
     await pick(app.page, row(app.page, 'B main work'), 'Drop commit')
     await app.page.getByRole('button', { name: 'Yes', exact: true }).click()
-    await expect.poll(() => log(repo)).toEqual(['A init'])
+    await expect.poll(() => rebaseDone(repo) && log(repo).join('|')).toBe('A init')
   })
 
   test('rebase the current branch onto a commit', async ({ app, repo }) => {

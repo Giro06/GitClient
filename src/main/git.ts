@@ -537,11 +537,26 @@ export function parseLfsLocks(json: string): LfsLock[] {
   }
 }
 
+/** LFS patterns from the repo's .gitattributes files (lines with filter=lfs). Read-only, unlike
+ * `git lfs track`, which installs git-lfs hooks into the repo as a side effect. */
+export function parseLfsAttributes(text: string, dir = ''): string[] {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && /\bfilter=lfs\b/.test(l))
+    .map((l) => (dir ? `${dir}/${l.split(/\s+/)[0]}` : l.split(/\s+/)[0]))
+}
+
 export async function lfsInfo(repo: string): Promise<LfsInfo> {
   const installed = (await git(repo, ['lfs', 'version'])).ok
-  if (!installed) return { installed, used: false, patterns: [], locks: [], missing: 0 }
-  const patterns = parseLfsTrack(await gitOut(repo, ['lfs', 'track']))
-  if (!patterns.length) return { installed, used: false, patterns, locks: [], missing: 0 }
+  const { readFile } = await import('node:fs/promises')
+  const attrFiles = (await gitOut(repo, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.gitattributes', '*/.gitattributes'])).split('\0').filter(Boolean)
+  const patterns: string[] = []
+  for (const f of attrFiles) {
+    const text = await readFile(join(repo, f), 'utf8').catch(() => '')
+    patterns.push(...parseLfsAttributes(text, f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : ''))
+  }
+  if (!installed || !patterns.length) return { installed, used: patterns.length > 0, patterns, locks: [], missing: 0 }
   const [files, locks] = await Promise.all([gitOut(repo, ['lfs', 'ls-files']), git(repo, ['lfs', 'locks', '--json'])])
   // ls-files marks downloaded objects with "*" and pointer-only ones with "-"
   const missing = files.split('\n').filter((l) => / - /.test(l)).length
