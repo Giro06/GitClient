@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ciState, createPull, credentialInput, diagnoseRepoAccess, listPulls, listRepos, fetchUser, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from '../src/main/github'
+import { ciState, createPull, credentialInput, diagnoseRepoAccess, listPulls, listRepos, fetchUser, hasCredential, getToken, parseGitHubRemote, pollForToken, removeCredential, restoreCredentials, startDeviceFlow, storeCredential, tokenStatus } from '../src/main/github'
+import { git } from '../src/main/git'
 
 /** Fake fetch answering from a queue of [urlPart, body, status?]. */
 function fakeFetch(queue: [string, unknown, number?, Record<string, string>?][]): typeof fetch & { calls: string[] } {
@@ -132,6 +133,46 @@ describe('github credentials go to git\'s credential helper', () => {
     await removeCredential(dir, 'work-acc')
     expect(await hasCredential(dir, 'work-acc')).toBe(false)
     expect(await hasCredential(dir, 'home-acc')).toBe(true)
+  })
+
+  // What git itself does when a remote answers 401: erase the credential it used.
+  const gitRejects = (login: string): Promise<unknown> => git(dir, ['credential', 'reject'], credentialInput(login))
+
+  it('puts back a token git erased after a 401, without asking the user to sign in again', async () => {
+    await storeCredential(dir, 'daily', 'tok-d')
+    await gitRejects('daily')
+    expect(await hasCredential(dir, 'daily')).toBe(false)
+    expect(await restoreCredentials(dir, ['daily'], async () => 'ok')).toEqual({ restored: ['daily'], revoked: [] })
+    expect(await getToken(dir, 'daily')).toBe('tok-d')
+  })
+
+  it('forgets a token GitHub revoked instead of restoring it', async () => {
+    await storeCredential(dir, 'gone', 'tok-g')
+    await gitRejects('gone')
+    expect(await restoreCredentials(dir, ['gone'], async () => 'revoked')).toEqual({ restored: [], revoked: ['gone'] })
+    expect(await hasCredential(dir, 'gone')).toBe(false)
+    expect(await restoreCredentials(dir, ['gone'], async () => 'ok')).toEqual({ restored: [], revoked: [] })
+  })
+
+  it('backs up a token stored before backups existed', async () => {
+    await git(dir, ['credential', 'approve'], credentialInput('old', 'tok-o'))
+    await restoreCredentials(dir, ['old'], async () => 'ok')
+    await gitRejects('old')
+    expect((await restoreCredentials(dir, ['old'], async () => 'ok')).restored).toEqual(['old'])
+    expect(await getToken(dir, 'old')).toBe('tok-o')
+  })
+
+  it('signing out removes the backup too', async () => {
+    await storeCredential(dir, 'leaver', 'tok-l')
+    await removeCredential(dir, 'leaver')
+    expect(await restoreCredentials(dir, ['leaver'], async () => 'ok')).toEqual({ restored: [], revoked: [] })
+    expect(await hasCredential(dir, 'leaver')).toBe(false)
+  })
+
+  it('treats only a 401 from GitHub as revoked', async () => {
+    expect(await tokenStatus('t', fakeFetch([['/user', { message: 'Bad credentials' }, 401]]))).toBe('revoked')
+    expect(await tokenStatus('t', fakeFetch([['/user', { login: 'x' }]]))).toBe('ok')
+    expect(await tokenStatus('t', (async () => { throw new Error('offline') }) as unknown as typeof fetch)).toBe('ok')
   })
 })
 

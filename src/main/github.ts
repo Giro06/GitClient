@@ -127,30 +127,80 @@ export async function diagnoseRepoAccess(token: string, owner: string, repo: str
   }
 }
 
+// git erases a stored credential whenever a remote answers 401 for it (wrong account picked for a repo,
+// an org blocking the OAuth App, a proxy hiccup...), which looked like being signed out every day.
+// So every token is also kept under a host git never talks to, and put back when github.com's entry is gone.
+export const BACKUP_HOST = 'gitclient-backup.invalid'
+
+async function fill(cwd: string, login: string, host: string): Promise<string | null> {
+  const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login, undefined, host))
+  return r.ok ? (/^password=(.*)$/m.exec(r.out)?.[1] || null) : null
+}
+
 /** Token stored for a login, read from the credential helper without prompting. */
 export async function getToken(cwd: string, login: string): Promise<string | null> {
-  const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login))
-  return r.ok ? (/^password=(.*)$/m.exec(r.out)?.[1] ?? null) : null
+  return fill(cwd, login, 'github.com')
 }
 
-export function credentialInput(login: string, token?: string): string {
-  return `protocol=https\nhost=github.com\nusername=${login}\n${token ? `password=${token}\n` : ''}\n`
+export function credentialInput(login: string, token?: string, host = 'github.com'): string {
+  return `protocol=https\nhost=${host}\nusername=${login}\n${token ? `password=${token}\n` : ''}\n`
 }
 
-/** Store / remove the token in whatever credential helper git is configured with. */
+/** Store / remove the token in whatever credential helper git is configured with (plus its backup). */
 export async function storeCredential(cwd: string, login: string, token: string): Promise<void> {
-  const r = await git(cwd, ['credential', 'approve'], credentialInput(login, token))
-  if (!r.ok) throw new Error(r.err || 'git credential approve failed')
+  for (const host of ['github.com', BACKUP_HOST]) {
+    const r = await git(cwd, ['credential', 'approve'], credentialInput(login, token, host))
+    if (!r.ok) throw new Error(r.err || 'git credential approve failed')
+  }
 }
 
 export async function removeCredential(cwd: string, login: string): Promise<void> {
-  await git(cwd, ['credential', 'reject'], credentialInput(login))
+  for (const host of ['github.com', BACKUP_HOST]) await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, host))
 }
 
 /** Is there a stored credential for this login? Only asks the helper, never prompts. */
 export async function hasCredential(cwd: string, login: string): Promise<boolean> {
-  const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login))
-  return r.ok && /password=/.test(r.out)
+  return (await getToken(cwd, login)) !== null
+}
+
+/** 'revoked' only when GitHub itself rejects the token; offline or rate limited counts as usable. */
+export async function tokenStatus(token: string, f: Fetch = fetch): Promise<'ok' | 'revoked'> {
+  try {
+    const r = await f(`${API}/user`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } })
+    return r.status === 401 ? 'revoked' : 'ok'
+  } catch {
+    return 'ok'
+  }
+}
+
+/**
+ * Put back tokens git dropped from github.com, and back up tokens stored before backups existed.
+ * A token GitHub no longer accepts is forgotten, so the account really shows as signed out.
+ */
+export async function restoreCredentials(
+  cwd: string,
+  logins: string[],
+  check: (token: string) => Promise<'ok' | 'revoked'> = tokenStatus
+): Promise<{ restored: string[]; revoked: string[] }> {
+  const restored: string[] = []
+  const revoked: string[] = []
+  for (const login of logins) {
+    const live = await getToken(cwd, login)
+    const backup = await fill(cwd, login, BACKUP_HOST)
+    if (live) {
+      if (live !== backup) await git(cwd, ['credential', 'approve'], credentialInput(login, live, BACKUP_HOST))
+      continue
+    }
+    if (!backup) continue
+    if ((await check(backup)) === 'revoked') {
+      await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, BACKUP_HOST))
+      revoked.push(login)
+      continue
+    }
+    await git(cwd, ['credential', 'approve'], credentialInput(login, backup))
+    restored.push(login)
+  }
+  return { restored, revoked }
 }
 
 export interface RemoteRepo {

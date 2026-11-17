@@ -5,8 +5,8 @@ import { basename, delimiter, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
-import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, startDeviceFlow, storeCredential } from './github'
-import { activity, onActivity } from './activity'
+import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, restoreCredentials, startDeviceFlow, storeCredential } from './github'
+import { activity, onActivity, recordActivity } from './activity'
 import { applyPatch, blame, blobDataUrl, lfsInfo, searchCommits, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -97,6 +97,31 @@ function editorScript(): string {
 // ---------- github device flow ----------
 const pendingLogins = new Map<string, DeviceLogin>()
 let loginCancelled = false
+
+/** GitHub logins of the saved accounts. */
+function accountLogins(): string[] {
+  try {
+    const profiles = JSON.parse(readFileSync(join(app.getPath('userData'), 'profiles.json'), 'utf8')) as Profile[]
+    return [...new Set(profiles.map((p) => p.githubLogin ?? '').filter(Boolean))]
+  } catch {
+    return []
+  }
+}
+
+// git drops a credential after a 401; put signed-in tokens back before anything needs them.
+let restoring: Promise<void> | null = null
+function ensureCredentials(): Promise<void> {
+  restoring ??= restoreCredentials(app.getPath('home'), accountLogins())
+    .then(({ restored, revoked }) => {
+      const now = Date.now()
+      for (const login of restored) recordActivity(app.getPath('home'), ['(sign-in restored)', login], true, now, '')
+      for (const login of revoked) recordActivity(app.getPath('home'), ['(sign-in expired)', login], false, now, 'GitHub no longer accepts this token; sign in again')
+    })
+    .catch(() => {})
+    .finally(() => (restoring = null))
+  return restoring
+}
+const NETWORK = new Set(['fetch', 'pull', 'push', 'ls-remote', 'clone', 'submodule', 'lfs'])
 
 // ---------- recent repos ----------
 const recentFile = (): string => join(app.getPath('userData'), 'recent.json')
@@ -284,6 +309,7 @@ function registerIpc(): void {
   })
   ipcMain.on('github-cancel', () => (loginCancelled = true))
   ipcMain.handle('github-repos', async (_e, login: string) => {
+    await ensureCredentials()
     const token = await getToken(app.getPath('home'), login)
     if (!token) return { ok: false, error: 'not-signed-in' }
     try {
@@ -307,6 +333,7 @@ function registerIpc(): void {
     }
     const local = (await git(repo, ['config', '--local', 'credential.username'])).out.trim()
     const logins = [...new Set([local, ...profiles.map((p) => p.githubLogin ?? '')].filter(Boolean))]
+    await ensureCredentials()
     for (const login of logins) {
       const token = await getToken(app.getPath('home'), login)
       if (token && (await diagnoseRepoAccess(token, gh.owner, gh.repo)).kind === 'ok') return { owner: gh.owner, name: gh.repo, token }
@@ -345,6 +372,7 @@ function registerIpc(): void {
     const local = (await git(repo, ['config', '--local', 'credential.username'])).out.trim()
     const logins = [...new Set([local, ...profiles.map((p) => p.githubLogin ?? '')].filter(Boolean))]
     const home = app.getPath('home')
+    await ensureCredentials()
     let restricted: AccessDiagnosis | null = null
     for (const login of logins) {
       const token = await getToken(home, login)
@@ -358,7 +386,7 @@ function registerIpc(): void {
     return restricted ?? { kind: 'no-access' }
   })
   ipcMain.handle('github-logout', (_e, login: string) => removeCredential(app.getPath('home'), login))
-  ipcMain.handle('github-has-credential', (_e, login: string) => hasCredential(app.getPath('home'), login))
+  ipcMain.handle('github-has-credential', async (_e, login: string) => (await ensureCredentials(), hasCredential(app.getPath('home'), login)))
   ipcMain.handle('local-repos', async (_e, rescan?: boolean) => {
     // Usual places people keep code, plus any folder added in settings. Tests point this at a temp dir.
     const home = app.getPath('home')
@@ -392,9 +420,13 @@ function registerIpc(): void {
   ipcMain.handle('lfs', (_e, repo: string) => lfsInfo(repo))
   ipcMain.handle('search-commits', (_e, repo: string, kind: 'path' | 'code', q: string) => searchCommits(repo, kind, q))
   ipcMain.handle('blame', (_e, repo: string, path: string, rev?: string) => blame(repo, path, rev))
-  ipcMain.handle('git', (_e, repo: string, args: string[], input?: string) => git(repo, args, input))
+  ipcMain.handle('git', async (_e, repo: string, args: string[], input?: string) => {
+    if (NETWORK.has(args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') ?? '')) await ensureCredentials()
+    return git(repo, args, input)
+  })
   ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))
   ipcMain.handle('clone', async (_e, url: string, dir: string, configArgs: string[] = []) => {
+    await ensureCredentials()
     const name = basename(url.replace(/\/+$/, '').replace(/\.git$/, ''))
     const path = join(dir, name)
     // Already cloned there: just open it instead of failing.
@@ -550,6 +582,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin' && !app.isPackaged && existsSync(ICON)) app.dock?.setIcon(ICON)
   ensureSpawnHelper()
   registerIpc()
+  void ensureCredentials()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

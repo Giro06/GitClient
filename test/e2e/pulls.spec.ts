@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test as base } from '@playwright/test'
@@ -69,6 +69,34 @@ test('pull requests: listed with CI, created with a Claude description, shown on
     await expect(page.locator('.g-row').first().locator('.pill-pr')).toContainText('#6')
     // nothing left to suggest for this branch
     await expect(page.locator('.tab-page:visible .next-step')).toHaveText('Up to date')
+    expect(app.mainLog.join('')).not.toContain('UNCAUGHT_MAIN')
+  } finally {
+    await app.close()
+    gh.server.close()
+    r.cleanup()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a token git erased after a 401 is put back: no daily sign-in', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gitclient-restore-'))
+  const r = tempRepo()
+  r.write('a.txt', 'a\n')
+  r.commit('Initial commit')
+  r.sh('remote', 'add', 'origin', 'https://github.com/chef/game.git')
+  r.sh('config', 'credential.username', 'chef')
+  const gh = await startFakeGitHub({ token: 'tok', login: 'chef', orgs: [], repos: [], pulls: [{ number: 3, title: 'Still here', head: 'feature/x', headSha: 'abc', base: 'main', ci: 'success' }] })
+  // github.com's entry is gone (git rejected it); only the app's backup is left
+  const store = join(root, 'creds')
+  writeFileSync(store, 'https://chef:tok@gitclient-backup.invalid\n')
+  writeFileSync(join(root, 'gitconfig'), `[credential]\n\thelper = store --file=${store.replace(/\\/g, '/')}\n`)
+  const app = await launch(r.dir, { GITCLIENT_GITHUB_API: gh.url, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }, (ud) => {
+    writeFileSync(join(ud, 'profiles.json'), JSON.stringify([{ id: 'p', label: 'Chef', name: 'T', email: 't@x', username: 'chef', githubLogin: 'chef', match: [], color: '#18b7d6' }]))
+    writeFileSync(join(ud, 'prefs.json'), JSON.stringify({ autoFetchMinutes: 0 }))
+  })
+  try {
+    await expect(app.page.locator('.pr-item', { hasText: 'Still here' })).toBeVisible()
+    expect(readFileSync(store, 'utf8')).toContain('https://chef:tok@github.com')
     expect(app.mainLog.join('')).not.toContain('UNCAUGHT_MAIN')
   } finally {
     await app.close()
