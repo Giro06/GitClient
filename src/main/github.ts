@@ -51,6 +51,32 @@ export async function startDeviceFlow(clientId: string, f: Fetch = fetch): Promi
   }
 }
 
+/** An access token; with GitHub's expiring tokens (8 h) also the refresh token that renews it. */
+export interface Grant {
+  token: string
+  refreshToken?: string
+  expiresAt?: number // ms epoch
+}
+
+function toGrant(j: Record<string, unknown>, now: number): Grant {
+  const g: Grant = { token: String(j.access_token) }
+  if (j.refresh_token) g.refreshToken = String(j.refresh_token)
+  if (j.expires_in) g.expiresAt = now + Number(j.expires_in) * 1000
+  return g
+}
+
+/** Trade a refresh token for a new grant (device-flow tokens need no client secret). Refresh tokens rotate. */
+export async function refreshGrant(clientId: string, refreshToken: string, f: Fetch = fetch, now = Date.now()): Promise<Grant> {
+  const r = await f('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ client_id: clientId, grant_type: 'refresh_token', refresh_token: refreshToken })
+  })
+  const j = (await r.json()) as Record<string, unknown>
+  if (!j.access_token) throw new Error(String(j.error ?? `HTTP ${r.status}`))
+  return toGrant(j, now)
+}
+
 /** Poll until the user approves in the browser. `isCancelled` lets the UI abort. */
 export async function pollForToken(
   clientId: string,
@@ -58,7 +84,7 @@ export async function pollForToken(
   isCancelled: () => boolean,
   f: Fetch = fetch,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((res) => setTimeout(res, ms))
-): Promise<string> {
+): Promise<Grant> {
   let interval = dc.interval
   const deadline = Date.now() + dc.expiresIn * 1000
   while (Date.now() < deadline) {
@@ -70,7 +96,7 @@ export async function pollForToken(
       body: JSON.stringify({ client_id: clientId, device_code: dc.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
     })
     const j = (await r.json()) as Record<string, unknown>
-    if (j.access_token) return String(j.access_token)
+    if (j.access_token) return toGrant(j, Date.now())
     if (j.error === 'authorization_pending') continue
     if (j.error === 'slow_down') {
       interval = Number(j.interval ?? interval + 5)
@@ -131,6 +157,9 @@ export async function diagnoseRepoAccess(token: string, owner: string, repo: str
 // an org blocking the OAuth App, a proxy hiccup...), which looked like being signed out every day.
 // So every token is also kept under a host git never talks to, and put back when github.com's entry is gone.
 export const BACKUP_HOST = 'gitclient-backup.invalid'
+// Expiring tokens: "<expiresAt ms>:<refresh token>" is kept here and the access token renewed before it lapses.
+export const REFRESH_HOST = 'gitclient-refresh.invalid'
+const RENEW_BEFORE_MS = 30 * 60 * 1000
 
 async function fill(cwd: string, login: string, host: string): Promise<string | null> {
   const r = await git(cwd, ['-c', 'credential.interactive=false', 'credential', 'fill'], credentialInput(login, undefined, host))
@@ -147,15 +176,50 @@ export function credentialInput(login: string, token?: string, host = 'github.co
 }
 
 /** Store / remove the token in whatever credential helper git is configured with (plus its backup). */
-export async function storeCredential(cwd: string, login: string, token: string): Promise<void> {
-  for (const host of ['github.com', BACKUP_HOST]) {
-    const r = await git(cwd, ['credential', 'approve'], credentialInput(login, token, host))
+export async function storeCredential(cwd: string, login: string, grant: Grant | string): Promise<void> {
+  const g = typeof grant === 'string' ? { token: grant } : grant
+  const entries: [string, string][] = [['github.com', g.token], [BACKUP_HOST, g.token]]
+  if (g.refreshToken) entries.push([REFRESH_HOST, `${g.expiresAt ?? 0}:${g.refreshToken}`])
+  for (const [host, secret] of entries) {
+    const r = await git(cwd, ['credential', 'approve'], credentialInput(login, secret, host))
     if (!r.ok) throw new Error(r.err || 'git credential approve failed')
   }
+  // a sign-in without a refresh token must not leave an older one behind
+  if (!g.refreshToken) await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, REFRESH_HOST))
+}
+
+/**
+ * Renew access tokens that expire within half an hour, using their stored refresh tokens.
+ * A refresh token GitHub rejects is dropped; a network error leaves everything for the next try.
+ */
+export async function renewExpiring(
+  cwd: string,
+  logins: string[],
+  clientId: string,
+  f: Fetch = fetch,
+  now = Date.now()
+): Promise<{ renewed: string[]; failed: string[] }> {
+  const renewed: string[] = []
+  const failed: string[] = []
+  for (const login of logins) {
+    const stored = await fill(cwd, login, REFRESH_HOST)
+    const m = stored && /^(\d+):(.+)$/.exec(stored)
+    if (!m || Number(m[1]) - now > RENEW_BEFORE_MS) continue
+    try {
+      await storeCredential(cwd, login, await refreshGrant(clientId, m[2], f, now))
+      renewed.push(login)
+    } catch (err) {
+      if (/bad_refresh_token|incorrect_client_credentials|unauthorized/i.test(String((err as Error).message))) {
+        await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, REFRESH_HOST))
+        failed.push(login)
+      }
+    }
+  }
+  return { renewed, failed }
 }
 
 export async function removeCredential(cwd: string, login: string): Promise<void> {
-  for (const host of ['github.com', BACKUP_HOST]) await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, host))
+  for (const host of ['github.com', BACKUP_HOST, REFRESH_HOST]) await git(cwd, ['credential', 'reject'], credentialInput(login, undefined, host))
 }
 
 /** Is there a stored credential for this login? Only asks the helper, never prompts. */

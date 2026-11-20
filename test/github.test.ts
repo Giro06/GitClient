@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ciState, createPull, credentialInput, diagnoseRepoAccess, listPulls, listRepos, fetchUser, hasCredential, getToken, parseGitHubRemote, pollForToken, removeCredential, restoreCredentials, startDeviceFlow, storeCredential, tokenStatus } from '../src/main/github'
+import { ciState, createPull, credentialInput, diagnoseRepoAccess, listPulls, listRepos, fetchUser, hasCredential, getToken, parseGitHubRemote, pollForToken, removeCredential, refreshGrant, renewExpiring, restoreCredentials, startDeviceFlow, storeCredential, tokenStatus } from '../src/main/github'
 import { git } from '../src/main/git'
 
 /** Fake fetch answering from a queue of [urlPart, body, status?]. */
@@ -39,7 +39,7 @@ describe('github device flow', () => {
       ['/login/oauth/access_token', { access_token: 'gho_x' }]
     ])
     const dc = { deviceCode: 'D', userCode: 'U', verificationUri: '', interval: 5, expiresIn: 900 }
-    expect(await pollForToken('cid', dc, () => false, f, noSleep)).toBe('gho_x')
+    expect(await pollForToken('cid', dc, () => false, f, noSleep)).toEqual({ token: 'gho_x' })
     expect(f.calls).toHaveLength(3)
   })
 
@@ -167,6 +167,49 @@ describe('github credentials go to git\'s credential helper', () => {
     await removeCredential(dir, 'leaver')
     expect(await restoreCredentials(dir, ['leaver'], async () => 'ok')).toEqual({ restored: [], revoked: [] })
     expect(await hasCredential(dir, 'leaver')).toBe(false)
+  })
+
+  it('keeps the refresh token and expiry from a device-flow sign-in', async () => {
+    const f = fakeFetch([['/login/oauth/access_token', { access_token: 'at', refresh_token: 'rt', expires_in: 28800, refresh_token_expires_in: 15897600 }]])
+    const g = await pollForToken('cid', { deviceCode: 'D', userCode: 'U', verificationUri: '', interval: 5, expiresIn: 900 }, () => false, f, noSleep)
+    expect(g).toMatchObject({ token: 'at', refreshToken: 'rt' })
+    expect(g.expiresAt! - Date.now()).toBeGreaterThan(28700 * 1000)
+  })
+
+  it('renews an 8-hour token with its refresh token before it lapses', async () => {
+    const now = 1_000_000_000_000
+    await storeCredential(dir, 'exp', { token: 'old-at', refreshToken: 'rt1', expiresAt: now + 10 * 60 * 1000 })
+    const f = fakeFetch([['/login/oauth/access_token', { access_token: 'new-at', refresh_token: 'rt2', expires_in: 28800 }]])
+    expect(await renewExpiring(dir, ['exp'], 'cid', f, now)).toEqual({ renewed: ['exp'], failed: [] })
+    expect(await getToken(dir, 'exp')).toBe('new-at')
+    // the rotated refresh token is the one used next time
+    const f2 = fakeFetch([['/login/oauth/access_token', { access_token: 'newer-at', refresh_token: 'rt3', expires_in: 28800 }]])
+    expect(await renewExpiring(dir, ['exp'], 'cid', f2, now + 8 * 3600 * 1000)).toEqual({ renewed: ['exp'], failed: [] })
+    expect(await getToken(dir, 'exp')).toBe('newer-at')
+  })
+
+  it('leaves tokens that are not near expiry, and non-expiring ones, alone', async () => {
+    const now = 1_000_000_000_000
+    await storeCredential(dir, 'fresh', { token: 'at', refreshToken: 'rt', expiresAt: now + 5 * 3600 * 1000 })
+    await storeCredential(dir, 'forever', 'tok')
+    expect(await renewExpiring(dir, ['fresh', 'forever'], 'cid', fakeFetch([]), now)).toEqual({ renewed: [], failed: [] })
+  })
+
+  it('drops a refresh token GitHub rejects, keeps it on a network error', async () => {
+    const now = 1_000_000_000_000
+    await storeCredential(dir, 'net', { token: 'at', refreshToken: 'rt', expiresAt: now })
+    const offline = (async () => { throw new Error('offline') }) as unknown as typeof fetch
+    expect(await renewExpiring(dir, ['net'], 'cid', offline, now)).toEqual({ renewed: [], failed: [] })
+    const bad = fakeFetch([['/login/oauth/access_token', { error: 'bad_refresh_token' }]])
+    expect(await renewExpiring(dir, ['net'], 'cid', bad, now)).toEqual({ renewed: [], failed: ['net'] })
+    expect(await renewExpiring(dir, ['net'], 'cid', fakeFetch([]), now)).toEqual({ renewed: [], failed: [] })
+  })
+
+  it('sends only client id and refresh token when refreshing', async () => {
+    let body = ''
+    const f = (async (_u: string, init: RequestInit) => ((body = String(init.body)), { status: 200, json: async () => ({ access_token: 'a', refresh_token: 'b', expires_in: 10 }) })) as unknown as typeof fetch
+    expect(await refreshGrant('cid', 'rt', f, 0)).toEqual({ token: 'a', refreshToken: 'b', expiresAt: 10000 })
+    expect(JSON.parse(body)).toEqual({ client_id: 'cid', grant_type: 'refresh_token', refresh_token: 'rt' })
   })
 
   it('treats only a 401 from GitHub as revoked', async () => {

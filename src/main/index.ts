@@ -5,7 +5,7 @@ import { basename, delimiter, join, relative, resolve, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
-import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, restoreCredentials, startDeviceFlow, storeCredential } from './github'
+import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, renewExpiring, restoreCredentials, startDeviceFlow, storeCredential } from './github'
 import { activity, onActivity, recordActivity } from './activity'
 import { applyPatch, blame, blobDataUrl, lfsInfo, searchCommits, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
@@ -111,7 +111,15 @@ function accountLogins(): string[] {
 // git drops a credential after a 401; put signed-in tokens back before anything needs them.
 let restoring: Promise<void> | null = null
 function ensureCredentials(): Promise<void> {
-  restoring ??= restoreCredentials(app.getPath('home'), accountLogins())
+  const home = app.getPath('home')
+  restoring ??= renewExpiring(home, accountLogins(), loadSettings().githubClientId)
+    .then(({ renewed, failed }) => {
+      const now = Date.now()
+      for (const login of renewed) recordActivity(home, ['(sign-in renewed)', login], true, now, '')
+      for (const login of failed) recordActivity(home, ['(sign-in renewal failed)', login], false, now, 'GitHub rejected the refresh token; sign in again')
+    })
+    .catch(() => {})
+    .then(() => restoreCredentials(home, accountLogins()))
     .then(({ restored, revoked }) => {
       const now = Date.now()
       for (const login of restored) recordActivity(app.getPath('home'), ['(sign-in restored)', login], true, now, '')
@@ -297,9 +305,9 @@ function registerIpc(): void {
     const dc = pendingLogins.get(deviceCode)
     if (!dc) return { ok: false, error: 'unknown device code' }
     try {
-      const token = await pollForToken(loadSettings().githubClientId, dc, () => loginCancelled)
-      const account = await fetchUser(token)
-      await storeCredential(app.getPath('home'), account.login, token)
+      const grant = await pollForToken(loadSettings().githubClientId, dc, () => loginCancelled)
+      const account = await fetchUser(grant.token)
+      await storeCredential(app.getPath('home'), account.login, grant)
       return { ok: true, account }
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) }
@@ -583,6 +591,8 @@ app.whenReady().then(() => {
   ensureSpawnHelper()
   registerIpc()
   void ensureCredentials()
+  // GitHub access tokens can live only 8 hours: keep the keychain fresh for the terminal too
+  setInterval(() => void ensureCredentials(), 10 * 60 * 1000)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
