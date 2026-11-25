@@ -108,7 +108,8 @@ body.darwin .tabbar { padding-left: 78px; }
 .tb-caret:hover { background: var(--bg3) !important; }
 .tb-sep { width: 1px; height: 28px; background: var(--line); margin: 0 8px; }
 .badge { background: var(--accent2); color: #fff; border-radius: 8px; padding: 0 5px; margin-left: 3px; font-size: 9.5px; }
-.busy { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12px; }
+.busy { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12px; min-width: 0; }
+.busy-progress { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--fg3, var(--fg2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
 .spinner { width: 12px; height: 12px; border: 2px solid var(--fg3); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

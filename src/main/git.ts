@@ -27,7 +27,7 @@ const US = '\x1f' // field separator
 const RS = '\x1e' // record separator
 const LOG_LIMIT = 3000
 
-export function git(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}, onStderr?: (chunk: string) => void): Promise<GitResult> {
   const startedAt = Date.now()
   return new Promise((resolve) => {
     const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args], {
@@ -39,7 +39,7 @@ export function git(cwd: string, args: string[], input?: string, extraEnv: Recor
     const out: Buffer[] = []
     const err: Buffer[] = []
     child.stdout.on('data', (d) => out.push(d))
-    child.stderr.on('data', (d) => err.push(d))
+    child.stderr.on('data', (d) => (err.push(d), onStderr?.(d.toString('utf8'))))
     child.on('error', (e) => {
       recordActivity(cwd, args, false, startedAt, String(e))
       resolve({ ok: false, out: '', err: String(e) })

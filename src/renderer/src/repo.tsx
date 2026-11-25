@@ -47,6 +47,8 @@ export interface RepoCtx {
   openFile(path: string | null, tab?: 'history' | 'blame', rev?: string): void
   refresh(): Promise<unknown>
   busy: string | null
+  /** git's latest progress line for a running fetch/pull/push of this repo. */
+  progress: string | null
   run(label: string, args: string[], opts?: { input?: string; quiet?: boolean }): Promise<GitResult>
   track(label: string, fn: () => Promise<GitResult>): Promise<GitResult>
   reportError(label: string, raw: string): void

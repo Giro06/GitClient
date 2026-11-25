@@ -27,6 +27,7 @@ const api: Api = {
   searchCommits: (repo, kind, q) => ipcRenderer.invoke('search-commits', repo, kind, q),
   activity: () => ipcRenderer.invoke('activity'),
   onActivity: (cb) => listen<[import('../shared/types').ActivityEntry]>('activity', cb),
+  onGitProgress: (cb) => listen<[string, string | null]>('git-progress', cb),
   blame: (repo, path, rev) => ipcRenderer.invoke('blame', repo, path, rev),
   git: (repo, args, input) => ipcRenderer.invoke('git', repo, args, input),
   applyPatch: (repo, patch, opts) => ipcRenderer.invoke('apply-patch', repo, patch, opts),

@@ -39,4 +39,12 @@ describe('activity log', () => {
     expect(mine[0].ok).toBe(false) // nothing to commit
     expect(JSON.stringify(mine)).not.toContain('secret message')
   })
+
+  it('does not show the --progress flag the app adds for its progress bar', async () => {
+    r = tempRepo()
+    r.write('a.txt', 'a\n')
+    r.commit('one')
+    await git(r.dir, ['push', '--progress', 'nowhere', 'main'])
+    expect(activity().at(-1)!.args).toEqual(['push', 'nowhere', 'main'])
+  })
 })

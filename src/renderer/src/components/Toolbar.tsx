@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
-  const { snap, busy, run, undo, active } = useRepo()
+  const { snap, busy, progress, run, undo, active } = useRepo()
   const a = useActions()
   const ui = useUi()
   const st = snap.status
@@ -85,6 +85,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
         <div className="tb-sep" />
         <button
           className="tb-btn"
+          disabled={!!busy}
           onClick={() => a.fetch()}
           title={t('tipFetch')}
           onContextMenu={(e) => {
@@ -102,7 +103,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           <span>Fetch</span>
         </button>
         <div className="tb-split">
-          <button className="tb-btn" onClick={() => a.pull()} title={t('tipPull')}>
+          <button className="tb-btn" disabled={!!busy} onClick={() => a.pull()} title={t('tipPull')}>
             <Icon name="pull" />
             <span>Pull{st.behind ? <b className="badge">{st.behind}</b> : null}</span>
           </button>
@@ -120,7 +121,7 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
           </button>
         </div>
         <div className="tb-split">
-          <button className="tb-btn" onClick={() => a.push()} title={t('tipPush')}>
+          <button className="tb-btn" disabled={!!busy} onClick={() => a.push()} title={t('tipPush')}>
             <Icon name="push" />
             <span>Push{st.ahead ? <b className="badge">{st.ahead}</b> : null}</span>
           </button>
@@ -169,7 +170,13 @@ export function Toolbar({ onClose, onSwitch, termOpen, toggleTerm }: Props) {
         </button>
       </div>
       <div className="tb-right">
-        {busy && <span className="busy"><span className="spinner" />{busy}</span>}
+        {(busy || progress) && (
+          <span className="busy" title={progress ?? undefined}>
+            <span className="spinner" />
+            {busy}
+            {progress && <span className="busy-progress">{progress}</span>}
+          </span>
+        )}
         <NextStepButton />
       </div>
       {ghClone && <CloneGitHub onOpen={onSwitch} onClose={() => setGhClone(false)} />}

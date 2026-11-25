@@ -7,6 +7,7 @@ import { DEFAULT_GITHUB_CLIENT_ID } from '../shared/config'
 import type { AccessDiagnosis, DeviceLogin, DiffOptions, DiffSource, GraphFilter, GitResult, Profile, RebaseStep, Settings } from '../shared/types'
 import { createPull, diagnoseRepoAccess, fetchOrgs, listPulls, fetchUser, listRepos, getToken, hasCredential, parseGitHubRemote, pollForToken, removeCredential, renewExpiring, restoreCredentials, startDeviceFlow, storeCredential } from './github'
 import { activity, onActivity, recordActivity } from './activity'
+import { createNetQueue, gitSubcommand, lastProgress, NETWORK, stripProgress } from './netQueue'
 import { applyPatch, blame, blobDataUrl, lfsInfo, searchCommits, changedFiles, commitDetail, describeRepos, diff, fileHistory, findRepos, git, isRepo, rebaseInteractive, rebaseTodo, repoRoot, snapshot, stagedDiff } from './git'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -129,7 +130,6 @@ function ensureCredentials(): Promise<void> {
     .finally(() => (restoring = null))
   return restoring
 }
-const NETWORK = new Set(['fetch', 'pull', 'push', 'ls-remote', 'clone', 'submodule', 'lfs'])
 
 // ---------- recent repos ----------
 const recentFile = (): string => join(app.getPath('userData'), 'recent.json')
@@ -428,10 +428,26 @@ function registerIpc(): void {
   ipcMain.handle('lfs', (_e, repo: string) => lfsInfo(repo))
   ipcMain.handle('search-commits', (_e, repo: string, kind: 'path' | 'code', q: string) => searchCommits(repo, kind, q))
   ipcMain.handle('blame', (_e, repo: string, path: string, rev?: string) => blame(repo, path, rev))
-  ipcMain.handle('git', async (_e, repo: string, args: string[], input?: string) => {
-    if (NETWORK.has(args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') ?? '')) await ensureCredentials()
-    return git(repo, args, input)
+  // Remote commands: one at a time per repo, duplicate fetches joined, progress streamed to the window.
+  const remote = createNetQueue(async (repo, args, input) => {
+    await ensureCredentials()
+    const sub = gitSubcommand(args)
+    if (!['fetch', 'pull', 'push'].includes(sub) || args.includes('--quiet')) return git(repo, args, input)
+    const i = args.indexOf(sub)
+    let last = 0
+    const r = await git(repo, [...args.slice(0, i + 1), '--progress', ...args.slice(i + 1)], input, {}, (chunk) => {
+      const p = lastProgress(chunk)
+      if (p && Date.now() - last > 200) {
+        last = Date.now()
+        sendToWindow('git-progress', repo, p)
+      }
+    })
+    sendToWindow('git-progress', repo, null)
+    return { ...r, err: stripProgress(r.err) }
   })
+  ipcMain.handle('git', (_e, repo: string, args: string[], input?: string) =>
+    NETWORK.has(gitSubcommand(args)) ? remote(repo, args, input) : git(repo, args, input)
+  )
   ipcMain.handle('apply-patch', (_e, repo: string, patch: string, opts) => applyPatch(repo, patch, opts))
   ipcMain.handle('clone', async (_e, url: string, dir: string, configArgs: string[] = []) => {
     await ensureCredentials()

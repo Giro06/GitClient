@@ -220,6 +220,8 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
   const [mergeFile, setMergeFile] = useState<string | null>(null)
   const [fileView, setFileView] = useState<FileViewState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [progress, setProgress] = useState<string | null>(null)
+  useEffect(() => api.onGitProgress((r, p) => r === repo && setProgress(p)), [repo])
   // Panel layout is remembered per repo.
   const saved = getPref<{ termOpen?: boolean; termHeight?: number }>(`repo:${repo}`, {})
   const [termOpen, setTermOpen] = useState(!!saved.termOpen)
@@ -461,7 +463,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
     if (!s || !s.remotes.length || busyRef.current || s.status.op) return
     lastFetch.current = Date.now()
     const before = s.status.behind
-    const res = await api.git(repo, ['fetch', '--all', '--prune', '--quiet'])
+    const res = await api.git(repo, ['fetch', '--all', '--prune'])
     if (!res.ok) return // offline / not signed in: stay quiet, the manual Fetch shows the error
     reloadPrs()
     const after = (await refresh())?.status
@@ -571,6 +573,7 @@ function RepoView({ repo, active, onClose, onOpenRepo, onLost }: RepoViewProps) 
         openFile,
         refresh,
         busy,
+        progress,
         run,
         track,
         reportError,

@@ -286,6 +286,8 @@ export interface Api {
   searchCommits(repo: string, kind: 'path' | 'code', q: string): Promise<string[]>
   activity(): Promise<ActivityEntry[]>
   onActivity(cb: (e: ActivityEntry) => void): () => void
+  /** Latest progress line of a running fetch/pull/push (null when it ends). */
+  onGitProgress(cb: (repo: string, progress: string | null) => void): () => void
   blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
   /** Run an arbitrary git command (args array, never a shell string). */
   git(repo: string, args: string[], input?: string): Promise<GitResult>

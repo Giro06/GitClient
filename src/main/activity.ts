@@ -38,7 +38,8 @@ const listeners = new Set<Listener>()
 
 export function recordActivity(repo: string, args: string[], ok: boolean, startedAt: number, err: string): void {
   if (!isLogged(args)) return
-  const e: ActivityEntry = { id: nextId++, at: startedAt, ms: Date.now() - startedAt, repo, args, ok, err: ok ? '' : err.trim().slice(0, 600) }
+  // --progress is added by the app for its own progress bar, not something the user asked for
+  const e: ActivityEntry = { id: nextId++, at: startedAt, ms: Date.now() - startedAt, repo, args: args.filter((a) => a !== '--progress'), ok, err: ok ? '' : err.trim().slice(0, 600) }
   entries.push(e)
   if (entries.length > MAX) entries.shift()
   for (const l of listeners) l(e)
