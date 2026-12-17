@@ -16,6 +16,8 @@ export interface App {
   page: Page
   /** main-process stdout+stderr */
   mainLog: string[]
+  /** the app's isolated profile folder (prefs.json, profiles.json...) */
+  userData: string
   /** relaunch-free helper: wait until the graph shows `n` rows */
   rows(): ReturnType<Page['locator']>
 }
@@ -53,7 +55,7 @@ export async function launch(
   repoDir: string,
   extraEnv: Record<string, string> = {},
   prepare?: (userData: string) => void
-): Promise<App & { userData: string; close(): Promise<void> }> {
+): Promise<App & { close(): Promise<void> }> {
   const userData = mkdtempSync(join(tmpdir(), 'gitclient-e2e-ud-'))
   prepare?.(userData)
   const electron = await _electron.launch({

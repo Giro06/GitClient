@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { Ref, Stash } from '../../../shared/types'
 import { useActions, useRepo } from '../repo'
 import { useMenus } from '../menus'
@@ -8,8 +8,20 @@ import { Icon } from './Icon'
 import { api } from '../api'
 import { refColor, trunkName } from '../branches'
 import { t } from '../i18n'
+import { getPref, setPref } from '../prefs'
+import { BranchFolders, displayPath, EMPTY_FOLDERS, groupByPrefix, isUserFolder, moveToFolder, prune, refKey, removeFolder, renameFolder } from '../branchFolders'
+import type { MenuItem } from '../ui'
 
 export const DRAG_MIME = 'application/x-gitclient-branch'
+/** "kind:name" of the dragged ref, so a folder knows whether it is a local or a remote branch. */
+const REFKEY_MIME = 'application/x-gitclient-refkey'
+
+interface FoldersApi {
+  folders: BranchFolders
+  refs: Ref[]
+  set(next: BranchFolders): void
+}
+const FoldersCtx = createContext<FoldersApi>({ folders: EMPTY_FOLDERS, refs: [], set: () => {} })
 
 interface TreeNode {
   name: string
@@ -18,10 +30,9 @@ interface TreeNode {
   ref?: Ref
 }
 
-function buildTree(refs: Ref[], strip = 0): TreeNode {
+function buildTree(refs: Ref[], pathOf: (r: Ref) => string[], emptyFolders: string[] = []): TreeNode {
   const root: TreeNode = { name: '', path: '', children: new Map() }
-  for (const r of refs) {
-    const parts = r.name.split('/').slice(strip)
+  const walk = (parts: string[]): TreeNode => {
     let node = root
     parts.forEach((p, i) => {
       const path = parts.slice(0, i + 1).join('/')
@@ -32,8 +43,10 @@ function buildTree(refs: Ref[], strip = 0): TreeNode {
       }
       node = child
     })
-    node.ref = r
+    return node
   }
+  for (const f of emptyFolders) walk(f.split('/'))
+  for (const r of refs) walk(pathOf(r)).ref = r
   return root
 }
 
@@ -44,6 +57,36 @@ export function Sidebar() {
   const a = useActions()
   const [filter, setFilter] = useState('')
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const folderKey = `branchFolders:${snap.path}`
+  const [folders, setFolders] = useState<BranchFolders>(() => getPref(folderKey, EMPTY_FOLDERS))
+  const saveFolders = (next: BranchFolders): void => {
+    setFolders(next)
+    setPref(folderKey, next)
+  }
+  const branchRefs = useMemo(() => snap.refs.filter((r) => r.kind !== 'tag'), [snap.refs])
+  // deleted / renamed branches drop out of their folders
+  useEffect(() => {
+    const p = prune(folders, branchRefs)
+    if (p !== folders) saveFolders(p)
+  }, [branchRefs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const newFolder = async (refs: Ref[] = []): Promise<void> => {
+    const v = await ui.prompt({ title: t('bfNew'), fields: [{ name: 'name', label: t('bfName'), placeholder: 'cpi' }], okLabel: t('create') })
+    const name = String(v?.name ?? '').trim()
+    if (name) saveFolders(moveToFolder(folders, refs, name))
+  }
+  const localsMenu = (e: React.MouseEvent): void => {
+    const grouped = groupByPrefix(folders, snap.refs.filter((r) => r.kind === 'head'))
+    menus.open(e, [
+      { label: t('bfNew'), onClick: () => newFolder() },
+      { label: t('bfGroupPrefix'), disabled: grouped === folders, onClick: () => saveFolders(grouped) }
+    ])
+  }
+  const dropOut = (e: React.DragEvent): void => {
+    const key = e.dataTransfer.getData(REFKEY_MIME)
+    const ref = branchRefs.find((r) => refKey(r) === key)
+    if (ref && folders.assign[key]) saveFolders(moveToFolder(folders, [ref], null))
+  }
+  const foldersApi: FoldersApi = { folders, refs: branchRefs, set: saveFolders }
   const f = filter.toLowerCase()
   const match = (r: { name: string }): boolean => !f || r.name.toLowerCase().includes(f)
 
@@ -69,10 +112,11 @@ export function Sidebar() {
         <input placeholder={t('filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="sb-scroll">
-        <Section id="local" title={t('local')} count={locals.length} collapsed={collapsed} toggle={toggle}>
-          <Tree node={buildTree(locals)} depth={0} collapsed={collapsed} toggle={toggle} prefix="local" />
+        <FoldersCtx.Provider value={foldersApi}>
+        <Section id="local" title={t('local')} count={locals.length} collapsed={collapsed} toggle={toggle} onContextMenu={localsMenu} onDropRef={dropOut} action={{ title: t('bfNew'), onClick: () => newFolder() }}>
+          <Tree node={buildTree(locals, (r) => displayPath(r, folders), f ? [] : folders.folders)} depth={0} collapsed={collapsed} toggle={toggle} prefix="local" />
         </Section>
-        <Section id="remote" title={t('remote')} action={{ title: t('m_addRemote'), onClick: () => a.addRemote() }} count={remotesByName.size} collapsed={collapsed} toggle={toggle}>
+        <Section id="remote" title={t('remote')} action={{ title: t('m_addRemote'), onClick: () => a.addRemote() }} count={remotesByName.size} collapsed={collapsed} toggle={toggle} onDropRef={dropOut}>
           {[...remotesByName.entries()].map(([remote, list]) => (
             <div key={remote}>
               <div className="sb-folder" style={{ paddingLeft: 14 }} onClick={() => toggle(`r:${remote}`)} onContextMenu={(e) => menus.open(e, menus.remote(remote))}>
@@ -80,10 +124,11 @@ export function Sidebar() {
                 <Icon name="cloud" size={13} />
                 {remote}
               </div>
-              {!collapsed[`r:${remote}`] && <Tree node={buildTree(list, 1)} depth={1} collapsed={collapsed} toggle={toggle} prefix={`r:${remote}`} />}
+              {!collapsed[`r:${remote}`] && <Tree node={buildTree(list, (r) => displayPath(r, folders, 1))} depth={1} collapsed={collapsed} toggle={toggle} prefix={`r:${remote}`} />}
             </div>
           ))}
         </Section>
+        </FoldersCtx.Provider>
         {snap.worktrees.length > 1 && (
           <Section id="worktrees" title={t('wtSection')} count={snap.worktrees.length - 1} collapsed={collapsed} toggle={toggle} action={{ title: t('wtAdd'), onClick: () => a.addWorktree() }}>
             {snap.worktrees
@@ -178,13 +223,32 @@ function Section(props: {
   toggle: (k: string, closedNow?: boolean) => void
   defaultClosed?: boolean
   action?: { title: string; onClick(): void }
+  onContextMenu?: (e: React.MouseEvent) => void
+  /** a branch dropped on the header leaves its folder */
+  onDropRef?: (e: React.DragEvent) => void
   children: React.ReactNode
 }) {
   const key = `s:${props.id}`
   const closed = props.collapsed[key] ?? props.defaultClosed ?? false
+  const [over, setOver] = useState(false)
   return (
     <div className="sb-section">
-      <div className="sb-header" onClick={() => props.toggle(key, closed)}>
+      <div
+        className={`sb-header${over ? ' drop' : ''}`}
+        onClick={() => props.toggle(key, closed)}
+        onContextMenu={props.onContextMenu}
+        onDragOver={(e) => {
+          if (props.onDropRef && e.dataTransfer.types.includes(REFKEY_MIME)) {
+            e.preventDefault()
+            setOver(true)
+          }
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          setOver(false)
+          props.onDropRef?.(e)
+        }}
+      >
         <span className={`caret${closed ? ' closed' : ''}`}>▾</span>
         {props.title}
         <span className="sb-count">{props.count}</span>
@@ -215,17 +279,74 @@ function Tree({ node, depth, collapsed, toggle, prefix }: { node: TreeNode; dept
         if (n.children.size === 0 && n.ref) return <RefItem key={key} r={n.ref} label={n.name} depth={depth} />
         return (
           <div key={key}>
-            <div className="sb-folder" style={{ paddingLeft: 14 + depth * 12 }} onClick={() => toggle(key)}>
-              <span className={`caret${collapsed[key] ? ' closed' : ''}`}>▾</span>
-              <Icon name="folder" size={13} />
-              {n.name}
-            </div>
+            <FolderRow path={n.path} name={n.name} depth={depth} closed={!!collapsed[key]} onToggle={() => toggle(key)} />
             {n.ref && !collapsed[key] && <RefItem r={n.ref} label={n.name} depth={depth + 1} />}
             {!collapsed[key] && <Tree node={n} depth={depth + 1} collapsed={collapsed} toggle={toggle} prefix={prefix} />}
           </div>
         )
       })}
     </>
+  )
+}
+
+/** A folder row: drop branches on it to move them in; user folders can be renamed or removed. */
+function FolderRow({ path, name, depth, closed, onToggle }: { path: string; name: string; depth: number; closed: boolean; onToggle(): void }) {
+  const { folders, refs, set } = useContext(FoldersCtx)
+  const ui = useUi()
+  const menus = useMenus()
+  const [over, setOver] = useState(false)
+  const mine = isUserFolder(folders, path)
+  const menu = (e: React.MouseEvent): void => {
+    const items: MenuItem[] = [
+      {
+        label: t('bfNewInside', { name }),
+        onClick: async () => {
+          const v = await ui.prompt({ title: t('bfNew'), fields: [{ name: 'name', label: t('bfName') }], okLabel: t('create') })
+          const sub = String(v?.name ?? '').trim()
+          if (sub) set(moveToFolder(folders, [], `${path}/${sub}`))
+        }
+      }
+    ]
+    if (mine)
+      items.push(
+        {
+          label: t('bfRename'),
+          onClick: async () => {
+            const v = await ui.prompt({ title: t('bfRename'), fields: [{ name: 'name', label: t('bfName'), value: path }] })
+            const to = String(v?.name ?? '').trim()
+            if (to && to !== path) set(renameFolder(folders, path, to))
+          }
+        },
+        { label: t('bfRemove'), onClick: () => set(removeFolder(folders, path)) }
+      )
+    menus.open(e, items)
+  }
+  return (
+    <div
+      className={`sb-folder${over ? ' drop' : ''}${mine ? ' user-folder' : ''}`}
+      style={{ paddingLeft: 14 + depth * 12 }}
+      onClick={onToggle}
+      onContextMenu={menu}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(REFKEY_MIME)) {
+          e.preventDefault()
+          setOver(true)
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const key = e.dataTransfer.getData(REFKEY_MIME)
+        const ref = refs.find((r) => refKey(r) === key)
+        if (!ref) return
+        e.stopPropagation()
+        set(moveToFolder(folders, [ref], path))
+      }}
+    >
+      <span className={`caret${closed ? ' closed' : ''}`}>▾</span>
+      <Icon name="folder" size={13} />
+      {name}
+    </div>
   )
 }
 
@@ -242,6 +363,25 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
   const [over, setOver] = useState(false)
   const isSel = selection?.kind === 'commit' && selection.hash === r.hash
   const draggable = r.kind !== 'tag'
+  const { folders, set } = useContext(FoldersCtx)
+  const ui = useUi()
+  const inFolder = folders.assign[refKey(r)]
+  const folderItems = (): MenuItem[] => [
+    {
+      label: t('bfMoveTo'),
+      onClick: async () => {
+        const v = await ui.prompt({
+          title: t('bfMoveTo'),
+          fields: [{ name: 'name', label: t('bfName'), value: inFolder ?? folders.folders[0] ?? '', placeholder: 'cpi' }],
+          message: folders.folders.length ? t('bfExisting', { list: folders.folders.join(', ') }) : undefined,
+          okLabel: t('bfMove')
+        })
+        const name = String(v?.name ?? '').trim()
+        if (name) set(moveToFolder(folders, [r], name))
+      }
+    },
+    ...(inFolder ? [{ label: t('bfTakeOut', { name: inFolder }), onClick: () => set(moveToFolder(folders, [r], null)) }] : [])
+  ]
   return (
     <div
       className={`sb-item${r.isCurrent ? ' current' : ''}${isSel ? ' selected' : ''}${over ? ' drop' : ''}${hidden ? ' hidden-ref' : ''}${solo ? ' solo-ref' : ''}`}
@@ -251,9 +391,12 @@ function RefItem({ r, label, depth }: { r: Ref; label: string; depth: number }) 
       onMouseEnter={() => r.kind !== 'tag' && focusBranch(r.name)}
       onMouseLeave={() => focusBranch(null)}
       onDoubleClick={() => r.kind !== 'tag' && !r.isCurrent && a.checkoutBranch(r)}
-      onContextMenu={(e) => menus.open(e, menus.branch(r))}
+      onContextMenu={(e) => menus.open(e, menus.branch(r).then((items) => (r.kind === 'tag' ? items : [...items, { separator: true }, ...folderItems()])))}
       draggable={draggable}
-      onDragStart={(e) => e.dataTransfer.setData(DRAG_MIME, r.name)}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(DRAG_MIME, r.name)
+        e.dataTransfer.setData(REFKEY_MIME, refKey(r))
+      }}
       onDragOver={(e) => {
         if (r.kind === 'head' && e.dataTransfer.types.includes(DRAG_MIME)) {
           e.preventDefault()

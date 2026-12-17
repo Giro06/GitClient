@@ -702,3 +702,5 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .act-cmd { font: 11.5px var(--mono); color: var(--fg); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-ms { font-family: var(--mono); }
 .act-err { flex-basis: 100%; margin: 4px 0 4px 20px; font: 11px var(--mono); color: var(--red); white-space: pre-wrap; }
+.sb-folder.drop, .sb-header.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.sb-folder.user-folder > svg { color: var(--accent); }
